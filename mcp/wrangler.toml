@@ -1,0 +1,16 @@
+# Conector MCP do Lembrança (Cloudflare Workers, plano gratuito)
+name = "lembranca-mcp"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+workers_dev = true
+
+[vars]
+FIREBASE_API_KEY = "AIzaSyDdD40MfJFpgBf6rlV5zx4jKgxJJnDeKKM"
+FIREBASE_PROJECT_ID = "lembranca-a460e"
+TIMEZONE = "America/Sao_Paulo"
+
+# O id é preenchido na publicação (.github/workflows/mcp.yml) ou por "npx wrangler kv namespace create OAUTH_KV"
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "KV_ID_PLACEHOLDER"

@@ -3,3 +3,5 @@ android/build/
 *.apk
 node_modules/
 *.idsig
+.dev.vars
+.wrangler/
