@@ -71,8 +71,17 @@ public class MainActivity extends Activity {
             web.loadUrl("file:///android_asset/www/migrate.html");
         } else {
             s.setAllowFileAccess(false);
-            web.loadUrl(START_URL);
+            web.loadUrl(wantsGov(getIntent()) ? START_URL + "?m=gov" : START_URL);
         }
+    }
+
+    // Lembrete tocado: abre no Governança (como no iPhone)
+    private static boolean wantsGov(Intent i) { return i != null && "gov".equals(i.getStringExtra("module")); }
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (wantsGov(intent) && web != null) web.evaluateJavascript("window.lembrancaOpenGov && window.lembrancaOpenGov()", null);
     }
 
     @Override

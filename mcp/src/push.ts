@@ -23,8 +23,11 @@ async function vapid(env: Env): Promise<Vapid> {
   if (saved) return saved;
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair;
   const v = { pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey) as ArrayBuffer), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey) as JsonWebKey };
+  // duas primeiras chamadas ao mesmo tempo: a que grava primeiro vence; a outra relê e usa a mesma chave
+  const again = await env.OAUTH_KV.get('push:vapid', 'json') as Vapid | null;
+  if (again) return again;
   await env.OAUTH_KV.put('push:vapid', JSON.stringify(v));
-  return v;
+  return (await env.OAUTH_KV.get('push:vapid', 'json') as Vapid | null) || v;
 }
 async function vapidAuth(v: Vapid, endpoint: string) {
   const key = await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);

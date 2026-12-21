@@ -254,7 +254,10 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
   const w: Write[] = [];
   const P = people(data);
   const save = () => commit(env, w, data);
-  if (def.cols.includes('shop') && def.cols.includes('lists')) migrateShop(data, w, td); // só é gravado se a ferramenta gravar algo
+  const listsDenied = data.denied.has('lists');
+  if (def.cols.includes('shop') && def.cols.includes('lists') && !listsDenied) migrateShop(data, w, td); // só é gravado se a ferramenta gravar algo
+  if (listsDenied && ['criar_lista', 'vincular_lista', 'adicionar_compras', 'marcar_comprado', 'remover_compras'].includes(def.name))
+    return fail('As listas de compras ainda não estão liberadas nas regras do Firestore (falta incluir "lists" em colecaoDoApp). Peça para atualizar as regras no Firebase Console.');
   const taskView = (t: Doc) => ({
     id: t.id, titulo: t.title, nivel: LEVEL_LABEL[R.level(t, td) || ''] || null, prazo: t.due || null, quando: R.dueLabel(t, td), repeticao: R.repeatLabel(R.normRepeat(t.repeat, td)),
     responsavel: whoName(data, t.who || 'ambos'), ...(t.meal ? { refeicao: `${SLOTS[t.meal]}: ${mealText(data, td, t.meal)}` } : {}),
@@ -341,6 +344,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const t: Doc = { id: uid('t'), title, icon: R.clip(a.icone, 4) || CATS[cat], cat, who, repeat: rep, due: a.prazo || (rep.type === 'none' ? td : R.firstDue(rep, td)), active: true, urgent: a.urgente === true,
         meal: SLOTS[a.refeicao] ? a.refeicao : null, notes: String(a.observacoes || '').slice(0, 300), created: td, source: 'claude', _o: maxO(data.tasks) };
       let linked = '';
+      if (a.lista && listsDenied) return fail('As listas de compras ainda não estão liberadas nas regras do Firestore.');
       if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); const L: Doc = { ...r.list!, taskId: t.id }; data.lists.set(L.id, L); w.push({ col: 'lists', id: L.id, data: L }); linked = L.name; }
       data.tasks.set(t.id, t);
       w.push({ col: 'tasks', id: t.id, data: t }); await save();
@@ -468,7 +472,12 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       let pool = itemDocs(data);
       if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); pool = itemDocs(data, r.list!.id); }
       const changed: string[] = []; const missing: string[] = [];
-      const find = (ref: string, pend?: boolean) => { const n = norm(ref); const c = pool.filter(y => pend === undefined || !y.done === pend); return c.find(y => y.id === ref) || c.find(y => norm(y.name) === n) || c.find(y => norm(y.name).includes(n)); };
+      const find = (ref: string, pend?: boolean) => {
+        const n = norm(ref); if (!n) return undefined;
+        const c = pool.filter(y => pend === undefined || !y.done === pend);
+        const part = c.filter(y => norm(y.name).includes(n));
+        return c.find(y => y.id === ref) || c.find(y => norm(y.name) === n) || (part.length === 1 ? part[0] : undefined);
+      };
       if (def.name === 'marcar_comprado') {
         for (const ref of a.itens || []) {
           const x = find(ref, !a.desmarcar) || find(ref); if (!x) { missing.push(ref); continue; }
@@ -478,9 +487,10 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
         await save();
         return ok({ ok: true, [a.desmarcar ? 'desmarcados' : 'marcados_como_comprados']: changed, nao_encontrados: missing });
       }
-      const kill = (x: Doc) => { if (changed.includes(x.name)) return; changed.push(x.name); data.lists.delete(x.id); pool = pool.filter(y => y.id !== x.id); w.push({ col: 'lists', id: x.id, del: true }); };
+      const gone = new Set<string>();
+      const kill = (x: Doc) => { if (gone.has(x.id)) return; gone.add(x.id); changed.push(x.name); data.lists.delete(x.id); pool = pool.filter(y => y.id !== x.id); w.push({ col: 'lists', id: x.id, del: true }); };
       if (a.limpar_comprados) pool.filter(x => x.done).forEach(kill);
-      for (const ref of a.itens || []) { const n = norm(ref); const x = pool.find(y => y.id === ref) || pool.find(y => norm(y.name) === n); if (x) kill(x); else missing.push(ref); }
+      for (const ref of a.itens || []) { const n = norm(ref); const x = n ? pool.find(y => y.id === ref) || pool.find(y => norm(y.name) === n) : undefined; if (x) kill(x); else missing.push(ref); }
       if (!changed.length && !missing.length) return fail('Informe itens ou limpar_comprados.');
       await save();
       return ok({ ok: true, removidos: changed, nao_encontrados: missing });

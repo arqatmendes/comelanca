@@ -38,6 +38,7 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'comelanca' }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
+          if [ -z "${{ secrets.ANDROID_KEYSTORE_PASS }}" ]; then echo "::warning::Segredo ANDROID_KEYSTORE_PASS ausente: usando a senha padrão da chave. Cadastre-o em Settings → Secrets → Actions."; fi
           # versionCode sempre maior que o da última versão feita à mão (8)
           export VERSION_CODE=$((100 + VERSION_CODE))
           export VERSION_NAME="2.${{ github.run_number }}"

@@ -20,6 +20,7 @@
   // e os dados delas ficam só neste aparelho até a regra ser atualizada.
   const OPTIONAL = new Set(['lists']);
   let denied = {};
+  let rejected = {}; // 'col/id' → JSON recusado pelas regras (não reenvia o mesmo conteúdo)
   const colOf = k => k.slice(0, k.indexOf('/'));
   const SYNCED_KEY = 'lembranca:syncedUid';
   const BASE_KEY = uid => 'lembranca:syncBase:' + uid;
@@ -49,24 +50,26 @@
   // ---------- db do app ↔ documentos ----------
   function entitiesOf(db) {
     const m = {};
-    db.children.forEach((k, i) => { m['kids/' + k.id] = Object.assign({}, k, { _o: i }); });
-    db.dishes.forEach((d, i) => { m['dishes/' + d.id] = Object.assign({}, d, { _o: i }); });
+    // _o = posição estável: excluir ou incluir um item não renumera (nem regrava) os outros
+    const ordered = (list, put) => { let prev = -Infinity; (list || []).forEach(x => { const o = typeof x._o === 'number' && isFinite(x._o) && x._o > prev ? x._o : (prev === -Infinity ? 0 : Math.floor(prev) + 1); prev = o; if (x && typeof x === 'object' && x._o !== o) x._o = o; put(x, o); }); }; // guarda no próprio item para a posição não mudar depois
+    ordered(db.children, (k, o) => { m['kids/' + k.id] = Object.assign({}, k, { _o: o }); });
+    ordered(db.dishes, (d, o) => { m['dishes/' + d.id] = Object.assign({}, d, { _o: o }); });
     for (const date in db.plan) m['plan/' + date] = { slots: db.plan[date] };
     for (const date in db.school) m['school/' + date] = { entry: db.school[date] };
     m['config/app'] = { schoolCfg: db.schoolCfg || null };
     const gov = db.gov || { people: {}, tasks: [], done: [] };
-    gov.tasks.forEach((t, i) => { m['tasks/' + t.id] = Object.assign({}, t, { _o: i }); });
+    ordered(gov.tasks, (t, o) => { m['tasks/' + t.id] = Object.assign({}, t, { _o: o }); });
     gov.done.forEach(d => { m['done/' + d.id] = Object.assign({}, d); });
     m['config/gov'] = { people: gov.people || {} };
-    (db.shopping || []).forEach((x, i) => { m['shop/' + x.id] = Object.assign({}, x, { _o: i }); });
-    (gov.lists || []).forEach((l, i) => { m['lists/' + l.id] = Object.assign({}, l, { kind: 'list', _o: i }); });
-    (gov.items || []).forEach((x, i) => { m['lists/' + x.id] = Object.assign({}, x, { kind: 'item', _o: i }); });
+    ordered(db.shopping, (x, o) => { m['shop/' + x.id] = Object.assign({}, x, { _o: o }); });
+    ordered(gov.lists, (l, o) => { m['lists/' + l.id] = Object.assign({}, l, { kind: 'list', _o: o }); });
+    ordered(gov.items, (x, o) => { m['lists/' + x.id] = Object.assign({}, x, { kind: 'item', _o: o }); });
     return m;
   }
   function dbFromEntities(map, local) {
     const rows = col => Object.keys(map).filter(k => k.startsWith(col + '/')).map(k => [k.slice(col.length + 1), map[k]]);
     const byOrder = (a, b) => ((a[1]._o || 0) - (b[1]._o || 0)) || (a[0] < b[0] ? -1 : 1);
-    const noOrder = o => { const x = Object.assign({}, o); delete x._o; delete x.kind; return x; };
+    const noOrder = o => { const x = Object.assign({}, o); delete x.kind; return x; }; // _o fica, para a ordem continuar estável
     const lg = local.gov || {};
     const lrows = rows('lists').sort(byOrder);
     const out = {
@@ -98,8 +101,10 @@
     if (!S.live || !hooks) return;
     const L = entitiesOf(hooks.getDb());
     const ops = [];
-    for (const k in L) { if (denied[colOf(k)]) continue; const j = stable(L[k]); if (base[k] !== j && inflight[k] !== j) ops.push({ k, data: L[k], j }); }
-    for (const k in base) if (!denied[colOf(k)] && !(k in L) && !(k in inflight && inflight[k] === null)) ops.push({ k, del: true });
+    // enquanto "lists" não está liberada, a lista antiga ("shop") não é apagada da nuvem: os itens ficam lá até as listas poderem subir
+    const skip = k => denied[colOf(k)] || (denied.lists && colOf(k) === 'shop');
+    for (const k in L) { if (skip(k)) continue; const j = stable(L[k]); if (base[k] !== j && inflight[k] !== j && rejected[k] !== j) ops.push({ k, data: L[k], j }); }
+    for (const k in base) if (!skip(k) && !(k in L) && !(k in inflight && inflight[k] === null) && rejected[k] !== null) ops.push({ k, del: true });
     for (let i = 0; i < ops.length; i += 400) {
       const chunk = ops.slice(i, i + 400);
       const batch = FB.writeBatch(fs);
@@ -107,18 +112,31 @@
         if (op.del) { batch.delete(ref(op.k)); inflight[op.k] = null; }
         else { batch.set(ref(op.k), Object.assign(clean(op.data), { _u: Date.now(), _by: S.user.uid })); inflight[op.k] = op.j; }
       });
-      batch.commit().then(() => {
-        // confirmado pelo servidor: agora é a versão em comum
-        chunk.forEach(op => { if (op.del) { delete base[op.k]; } else { base[op.k] = op.j; } if (inflight[op.k] === (op.del ? null : op.j)) delete inflight[op.k]; });
-        saveBase();
-        if (S.error) setStatus(S.status, '');
-      }).catch(e => {
-        chunk.forEach(op => { delete inflight[op.k]; });
-        setStatus('error', 'Não foi possível salvar na nuvem: ' + (e.code || e.message) + '. Vou tentar de novo.');
-        clearTimeout(retryTimer); retryTimer = setTimeout(push, 15000); // tenta de novo; a base não mudou
-      });
+      commitChunk(batch, chunk);
     }
     if (ops.length) setStatus(navigator.onLine ? 'syncing' : 'offline');
+  }
+  function commitChunk(batch, chunk) {
+    batch.commit().then(() => {
+      // confirmado pelo servidor: agora é a versão em comum (guardada já, para um fechamento logo depois não perder a base)
+      chunk.forEach(op => { if (op.del) { delete base[op.k]; } else { base[op.k] = op.j; } if (inflight[op.k] === (op.del ? null : op.j)) delete inflight[op.k]; delete rejected[op.k]; });
+      saveBaseNow();
+      if (S.error) setStatus(S.status, '');
+    }).catch(e => {
+      chunk.forEach(op => { delete inflight[op.k]; });
+      // um documento recusado pelas regras derruba o lote inteiro: reenvia um a um e separa só o recusado
+      if (e && e.code === 'permission-denied' && chunk.length > 1) {
+        chunk.forEach(op => { const b = FB.writeBatch(fs); if (op.del) { b.delete(ref(op.k)); inflight[op.k] = null; } else { b.set(ref(op.k), Object.assign(clean(op.data), { _u: Date.now(), _by: S.user.uid })); inflight[op.k] = op.j; } commitChunk(b, [op]); });
+        return;
+      }
+      if (e && e.code === 'permission-denied') {
+        const op = chunk[0]; rejected[op.k] = op.del ? null : op.j;
+        setStatus('error', 'A nuvem recusou uma alteração (' + op.k.split('/')[0] + '). As demais continuam sincronizando.');
+        return;
+      }
+      setStatus('error', 'Não foi possível salvar na nuvem: ' + (e.code || e.message) + '. Vou tentar de novo.');
+      clearTimeout(retryTimer); retryTimer = setTimeout(push, 15000); // tenta de novo; a base não mudou
+    });
   }
   function schedulePush() { if (!S.live) return; clearTimeout(pushTimer); pushTimer = setTimeout(push, 350); }
 
@@ -136,6 +154,12 @@
     for (const k of keys) {
       const lj = k in L ? stable(L[k]) : undefined;
       const bj = base[k];
+      if (lj !== bj && bj === undefined && lj !== undefined && remote[k] !== undefined && colOf(k) === 'lists') {
+        // a mesma lista/item criada nos dois aparelhos sem base em comum (ex.: regra liberada depois): mescla
+        const r = remote[k], l = L[k];
+        const mg = r.kind === 'item' ? Object.assign({}, r, (l.done && !r.done) || (l.done && r.done && (l.doneAt || '') > (r.doneAt || '')) ? { done: true, doneAt: l.doneAt } : {}) : r;
+        const mj = stable(mg); out[k] = mg; base[k] = stable(r); if (mj !== lj) changed = true; if (mj !== base[k]) dirty = true; continue;
+      }
       if (lj !== bj) { if (lj !== undefined) out[k] = L[k]; dirty = true; continue; } // mudou aqui: vale o local
       const r = remote[k];
       if (r !== undefined) { const rj = stable(r); out[k] = r; base[k] = rj; if (rj !== lj) changed = true; }
@@ -191,7 +215,7 @@
 
   function start() {
     stop(true);
-    S.live = false; remote = {}; inflight = {}; seenServer = {}; seenAny = {}; base = {}; denied = {}; S.warn = '';
+    S.live = false; remote = {}; inflight = {}; seenServer = {}; seenAny = {}; base = {}; denied = {}; rejected = {}; S.warn = '';
     setStatus('connecting', '');
     unsubs = COLS.map(col => FB.onSnapshot(FB.collection(fs, 'households', HOUSE, col), { includeMetadataChanges: true },
       snap => onSnap(col, snap),

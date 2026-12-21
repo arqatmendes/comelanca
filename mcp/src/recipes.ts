@@ -22,10 +22,18 @@ export async function handleRecipes(req: Request, env: Env): Promise<Response> {
   let url: URL; try { url = new URL(String(b.url || '')); } catch { return cors(req, new Response('Endereço inválido', { status: 400 })); }
   for (let hop = 0; hop < 5; hop++) {
     if (url.protocol !== 'https:' || !allowed(url.hostname)) return cors(req, new Response('Site não permitido', { status: 403 }));
-    const r = await fetch(url.href, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9', Accept: 'text/html' } });
+    let r: Response;
+    try { r = await fetch(url.href, { redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9', Accept: 'text/html' } }); }
+    catch { return cors(req, new Response('O site demorou demais para responder', { status: 504 })); }
     if (r.status >= 300 && r.status < 400 && r.headers.get('Location')) { url = new URL(r.headers.get('Location')!, url); continue; }
-    const buf = await r.arrayBuffer();
-    if (buf.byteLength > MAX) return cors(req, new Response('Página grande demais', { status: 413 }));
+    if (Number(r.headers.get('Content-Length') || 0) > MAX) return cors(req, new Response('Página grande demais', { status: 413 }));
+    // lê no máximo MAX bytes, mesmo sem Content-Length
+    const parts: Uint8Array[] = []; let size = 0;
+    if (r.body) {
+      const rd = r.body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done) break; size += value.byteLength; if (size > MAX) { try { await rd.cancel(); } catch {} return cors(req, new Response('Página grande demais', { status: 413 })); } parts.push(value); }
+    }
+    const buf = new Uint8Array(size); let off = 0; for (const p of parts) { buf.set(p, off); off += p.byteLength; }
     const ct = r.headers.get('Content-Type') || '';
     const cs = (ct.match(/charset=([\w-]+)/i) || [])[1] || 'utf-8';
     let text: string; try { text = new TextDecoder(cs).decode(buf); } catch { text = new TextDecoder().decode(buf); }

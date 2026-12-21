@@ -402,7 +402,7 @@ body.mod-gov, .desk-pane.mod-gov {
 .g-person { display: grid; justify-items: center; gap: 4px; border: 2px solid #1E293B; border-radius: 14px; background: #F8FAFC; padding: 10px 6px; }
 .g-person svg { width: 54px; height: 54px; } .g-person small { color: var(--ink-soft); font-weight: 700; }
 .g-icons { display: flex; flex-wrap: wrap; gap: 6px; }
-.g-icons input { display: none; } .g-icons i { display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; font-style: normal; font-size: 1.25rem; background: #fff; }
+.g-icons label { position: relative; } .g-icons input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; } .g-icons input:focus-visible + i { outline: 3px solid #1E293B; outline-offset: 2px; } .g-icons i { display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; font-style: normal; font-size: 1.25rem; background: #fff; }
 .g-icons input:checked + i { border-color: #14B8A6; box-shadow: 0 0 0 2px #14B8A6; background: #DDF5F1; }
 .sheet.g-sheet .sheet-head { background: #14B8A6; } .sheet.g-sheet .sheet-head h2 { -webkit-text-stroke: 1.4px #1E293B; }
 
@@ -428,6 +428,10 @@ body.mod-gov, .desk-pane.mod-gov {
 .g-listlink { border-style: solid; }
 .g-card.flash { animation: flash 1.5s ease-out; }
 .g-import { margin-top: 14px; background: #fff; }
+.g-main.view-compras, .g-main.view-tarefas { padding-bottom: 96px; } /* o “+” não cobre o último botão */
+.g-lc-open { display: block; width: 100%; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.g-lc-open .g-lc-top { display: flex; } .g-lc-open .g-lc-prev { display: block; }
+button.g-chip { font: inherit; font-weight: 800; font-size: .78rem; color: inherit; }
 .g-list-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 4px; }
 .g-file { cursor: pointer; text-align: center; }
 .shop-h { margin: 14px 2px 6px; font-family: Fredoka, sans-serif; font-weight: 600; }
@@ -435,7 +439,8 @@ body.mod-gov, .desk-pane.mod-gov {
 .shop-row { display: flex; align-items: center; gap: 10px; background: var(--paper); border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; }
 .shop-row.done { opacity: .55; } .shop-row.done .shop-name b { text-decoration: line-through; }
 .shop-name { flex: 1; min-width: 0; } .shop-name small { color: var(--ink-soft); font-weight: 700; }
-.shop-check input { display: none; } .shop-check i { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; }
+.shop-check input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.shop-check { position: relative; } .shop-check input:focus-visible + i { outline: 3px solid #14B8A6; outline-offset: 2px; } .shop-check i { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; }
 .shop-check input:checked + i { background: var(--sage); } .shop-check input:checked + i::after { content: '✓'; font-weight: 900; }
 .tabs .tab { padding-left: 1px; padding-right: 1px; } .tabs .tab span { font-size: .68rem; }
 
@@ -495,7 +500,8 @@ body.mod-gov, .desk-pane.mod-gov {
   .mod-gov .desk-mod { color: #fff; opacity: .9; }
   .desk-pane .top h1 { font-size: 2.1rem; }
   /* botão + flutuante: canto inferior direito, que já é a coluna do Comelança */
-  .desk-pane .fab { right: 34px; bottom: 84px; }
+  /* no notebook cada painel tem o seu “+”, preso ao fim do próprio painel (não um em cima do outro) */
+  .desk-pane .fab { position: sticky; bottom: 84px; right: auto; display: grid; place-items: center; margin: 12px 8px 0 auto; z-index: 5; }
   #toast { bottom: 90px; }
   /* janelas abrem no meio da coluna de quem as abriu */
   .sheet-wrap.deskw { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; }

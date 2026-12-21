@@ -113,5 +113,81 @@
     return out.join('');
   }
 
-  root.LembrancaRules = { pad, iso, parse, isDate, addDays, dow, diffDays, weekStart, todayIn, DOW_NAMES, normRepeat, nextDue, firstDue, dueAfterDone, level, repeatLabel, dueLabel, clip, digest };
+  // Mantém a ordem (_o) e campos que esta versão não conhece (de versões mais novas do app ou do conector),
+  // para dois aparelhos em versões diferentes não ficarem regravando os documentos um do outro.
+  function keepExtra(src, dst, known) {
+    if (!src || typeof src !== 'object') return dst;
+    if (typeof src._o === 'number' && isFinite(src._o)) dst._o = src._o;
+    let n = 0;
+    for (const k in src) {
+      if (n >= 20 || k[0] === '_' || k in dst || (known && known.includes(k))) continue;
+      const v = src[k]; const t = typeof v;
+      if (v === null || t === 'boolean' || (t === 'number' && isFinite(v)) || (t === 'string' && v.length <= 500)) { dst[k] = v; n++; }
+      else if (t === 'object') { try { const j = JSON.stringify(v); if (j.length <= 2000) { dst[k] = JSON.parse(j); n++; } } catch (e) { /* ignora */ } }
+    }
+    return dst;
+  }
+  // ---------- Importar lista de compras (texto colado de outro app ou arquivo .txt/.csv) ----------
+  const fold = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const WA = /^\[?\d{1,2}\/\d{1,2}(?:\/\d{2,4})?,?\s+\d{1,2}:\d{2}(?::\d{2})?\]?\s*(?:-\s*)?[^:\n]{1,40}:\s+/; // “[21/12/26, 10:00] Fernanda: ” do WhatsApp
+  const BULLET = /^(?:-\s*\[[ xX✓]\]|\[[ xX✓]?\]|[•·◦▪●○■□☐☑✓✔✅❌➤►→]|[-*+–—](?=\s)|\d{1,3}[.)](?=\s))\s*/;
+  const DONE = /^(?:[-*]\s*)?\[[xX✓]\]|^[☑✓✔✅]|^~~.*~~$/;
+  const UNIT = '(?:kg|g|mg|l|lt|litros?|ml|un|und|unid|pct|pcts|pacotes?|cx|caixas?|dz|dúzias?|duzias?|latas?|garrafas?|x)';
+  function csvRows(text) {
+    const first = text.split('\n')[0] || '';
+    const count = ch => first.replace(/"[^"]*"/g, '').split(ch).length - 1;
+    const sep = count(';') >= count(',') && count(';') > 0 ? ';' : count('\t') > 0 ? '\t' : ',';
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"') q = true; else if (c === sep) { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += c;
+    }
+    row.push(cell); rows.push(row);
+    return rows.map(r => r.map(x => x.trim())).filter(r => r.some(Boolean));
+  }
+  function parseShopText(text, opts) {
+    opts = opts || {};
+    text = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+    const items = []; let title = '';
+    const push = (name, qty, done) => {
+      name = String(name || '').replace(/~~/g, '').replace(/[:：]\s*$/, '').replace(/\s+/g, ' ').trim(); qty = String(qty || '').trim();
+      if (!qty) {
+        let m;
+        if ((m = name.match(/^(.*?)\s+[—–-]\s+(.{1,30})$/))) { name = m[1]; qty = m[2]; }
+        else if ((m = name.match(/^(.*?)\s*\(([^)]{1,30})\)$/))) { name = m[1]; qty = m[2]; }
+        else if ((m = name.match(new RegExp('^(\\d+(?:[.,]\\d+)?\\s*' + UNIT + '?\\.?)\\s+(?!' + UNIT + '\\b)(\\D.*)$', 'i')))) { qty = m[1]; name = m[2]; }
+        else if ((m = name.match(new RegExp('^(.*\\D)\\s+(\\d+(?:[.,]\\d+)?\\s*' + UNIT + '\\.?)$', 'i')))) { name = m[1]; qty = m[2]; }
+        else if ((m = name.match(/^(.*?)\s*[x×]\s*(\d{1,3})$/i))) { name = m[1]; qty = m[2]; }
+      }
+      name = name.trim();
+      if (name && /[\p{L}\p{N}]/u.test(name)) items.push({ name: name.slice(0, 80), qty: qty.slice(0, 30), done: !!done });
+    };
+    if (opts.csv) {
+      const rows = csvRows(text);
+      if (rows.length && ['item', 'itens', 'nome', 'produto', 'produtos', 'descricao', 'descrição'].map(fold).includes(fold(rows[0][0]))) rows.shift();
+      rows.forEach(r => push(r[0], r[1] || '', /^(sim|x|ok|comprado|true|1)$/i.test(r[2] || '')));
+      return { title, items: items.slice(0, 300) };
+    }
+    let lines = text.split('\n').map(l => l.replace(WA, '').trim()).filter(Boolean);
+    // uma linha só: “leite, pão; café” (sem quebrar “1,5 L”)
+    if (lines.length === 1 && /;|(?<!\d),|,(?!\d)/.test(lines[0])) lines = lines[0].split(/;|(?<!\d),|,(?!\d)/).map(x => x.trim()).filter(Boolean);
+    if (lines.length > 1 && !BULLET.test(lines[0])) {
+      const first = lines[0];
+      const looksTitle = /[:：]\s*$/.test(first) || (/^[^\p{L}\p{N}\s~]/u.test(first) && !DONE.test(first)) || (!opts.intoList && lines.slice(1).every(l => BULLET.test(l)));
+      if (looksTitle) title = lines.shift().replace(/^[^\p{L}\p{N}]+/u, '').replace(/[:：]\s*$/, '').trim().slice(0, 60);
+    }
+    lines.forEach(l => {
+      const done = DONE.test(l);
+      let s = l; for (let k = 0; k < 2; k++) s = s.replace(BULLET, '');
+      push(s, '', done);
+    });
+    return { title, items: items.slice(0, 300) };
+  }
+  // Arquivo de texto: UTF-8, ou Windows-1252 (CSV salvo pelo Excel em português)
+  function decodeText(buf) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { try { return new TextDecoder('windows-1252').decode(buf); } catch (e2) { return new TextDecoder().decode(buf); } }
+  }
+  root.LembrancaRules = { parseShopText, decodeText, keepExtra, pad, iso, parse, isDate, addDays, dow, diffDays, weekStart, todayIn, DOW_NAMES, normRepeat, nextDue, firstDue, dueAfterDone, level, repeatLabel, dueLabel, clip, digest };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -17,10 +17,11 @@ export const HOUSE = 'principal';
 export const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop', 'lists'] as const;
 export type Col = (typeof COLS)[number];
 export type Doc = Record<string, any>;
-export type Data = Record<Col, Map<string, Doc>> & { times: Map<string, string> };
+export type Data = Record<Col, Map<string, Doc>> & { times: Map<string, string>; denied: Set<Col> };
 
 /** O documento mudou entre a leitura e a gravação (outro aparelho editou): a ferramenta deve reler e tentar de novo. */
 export class ConflictError extends Error {}
+
 
 let token: { value: string; exp: number; email: string } | null = null;
 
@@ -90,7 +91,10 @@ async function api(env: Env, path: string, init?: RequestInit): Promise<any> {
   if (!r.ok) {
     const body = await r.text();
     if (r.status === 403) throw new Error('O Firestore recusou o acesso (403). Confira as regras de acesso e a conta do Claude.');
-    if (/FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND/.test(body) && /commit/.test(path)) throw new ConflictError('documento mudou');
+    if (/:commit$/.test(path) && ((r.status === 400 || r.status === 409) && /FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED/.test(body) || (r.status === 404 && /documents\//.test(body)))) {
+      const doc = (body.match(/households\/[^/]+\/([^"\s]+)/) || [])[1] || '';
+      throw new ConflictError('documento mudou' + (doc ? `: ${doc}` : ''));
+    }
     throw new Error(`Erro do Firestore ${r.status}: ${body.slice(0, 300)}`);
   }
   return r.json();
@@ -98,7 +102,7 @@ async function api(env: Env, path: string, init?: RequestInit): Promise<any> {
 
 /** Lê só as coleções pedidas (as outras vêm vazias). Guarda o updateTime de cada documento para a gravação conferir. */
 export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<Data> {
-  const out = { times: new Map<string, string>() } as Data;
+  const out = { times: new Map<string, string>(), denied: new Set<Col>() } as Data;
   for (const c of COLS) out[c] = new Map();
   await Promise.all(cols.map(async col => {
     let page = '';
@@ -114,7 +118,7 @@ export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<D
       page = j.nextPageToken || '';
     } while (page); } catch (e) {
       // coleção nova ainda não liberada nas regras do Firestore: segue sem ela
-      if (col === 'lists' && /403|PERMISSION|permiss/i.test(String((e as any)?.message || e))) { out[col] = new Map(); return; }
+      if (col === 'lists' && /403|PERMISSION|permiss/i.test(String((e as any)?.message || e))) { out[col] = new Map(); out.denied.add(col); console.warn('Coleção lists ainda não liberada nas regras do Firestore'); return; }
       throw e;
     }
   }));

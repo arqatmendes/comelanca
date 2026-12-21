@@ -1,0 +1,25 @@
+name: Testes
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testes das regras, importação e sincronização
+        run: node --test tests/*.test.mjs
+      - name: Sintaxe dos scripts do app
+        run: for f in www/js/*.js www/sw.js; do node --check "$f"; done
+      - name: Tipos do conector
+        working-directory: mcp
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit -p .

@@ -55,7 +55,7 @@
       const c = { id: k.id, name: str(k.name, 60).trim() || 'Criança', birth: isDate(k.birth) ? k.birth : null,
         allergies: arr(k.allergies).map(a => str(a, 60).trim()).filter(Boolean), color: safeColor(k.color) };
       if (!c.birth && k.age !== '' && k.age != null && isFinite(+k.age)) c.age = Math.max(0, Math.min(18, Math.round(+k.age)));
-      out.children.push(c);
+      out.children.push(window.LembrancaRules.keepExtra(k, c, ['age']));
     }
     const dishIds = new Set();
     for (const d of arr(raw.dishes)) {
@@ -64,10 +64,10 @@
       dishIds.add(d.id);
       const variations = {};
       if (d.variations && typeof d.variations === 'object') for (const k in d.variations) { const v = str(d.variations[k], 120).trim(); if (kidIds.has(k) && v) variations[k] = v; }
-      out.dishes.push({ id: d.id, name, ingredients: arr(d.ingredients).map(i => str(i, 60).toLowerCase().trim()).filter(Boolean),
+      out.dishes.push(window.LembrancaRules.keepExtra(d, { id: d.id, name, ingredients: arr(d.ingredients).map(i => str(i, 60).toLowerCase().trim()).filter(Boolean),
         slots: arr(d.slots).filter(x => SLOT[x]), likedBy: arr(d.likedBy).filter(id => kidIds.has(id)), notes: str(d.notes, 500), variations,
         status: ['aprovado', 'testar', 'arquivado'].includes(d.status) ? d.status : 'aprovado', lastServed: isDate(d.lastServed) ? d.lastServed : null,
-        source: str(d.source, 60), url: safeUrl(d.url), pendingLikes: arr(d.pendingLikes).map(x => norm(str(x, 60))).filter(Boolean), likesExplicit: d.likesExplicit === true });
+        source: str(d.source, 60), url: safeUrl(d.url), pendingLikes: arr(d.pendingLikes).map(x => norm(str(x, 60))).filter(Boolean), likesExplicit: d.likesExplicit === true  }));
     }
     if (raw.plan && typeof raw.plan === 'object') for (const date in raw.plan) {
       const day = raw.plan[date]; if (!isDate(date) || !day || typeof day !== 'object') continue;
@@ -1487,7 +1487,9 @@
   if (window.Gov) window.Gov.attach(GAPI);
   if (window.Reminders) window.Reminders.attach({ tasks: () => db.gov.tasks });
   // Notificação tocada com o app já aberto (iPhone): vai para as tarefas
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'openGov' && state.module !== 'gov') { state.module = 'gov'; render(); } });
+  // Notificação tocada com o app já aberto (iPhone pelo service worker; Android pela ponte nativa): vai para as tarefas
+  window.lembrancaOpenGov = () => { if (!window.Gov) return; if (current) closeSheet(); state.module = 'gov'; window.Gov.go('tarefas'); };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'openGov') window.lembrancaOpenGov(); });
   checkApkUpdate();
   load();
   render();

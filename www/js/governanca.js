@@ -47,6 +47,7 @@
 
   // ---------- Dados ----------
   const normRepeat = r => window.LembrancaRules.normRepeat(r, today());
+  const R0 = window.LembrancaRules;
   function normalize(g) {
     g = g && typeof g === 'object' ? g : {};
     const p = g.people && typeof g.people === 'object' ? g.people : {};
@@ -56,19 +57,19 @@
       if (!t || typeof t !== 'object' || !okId(t.id) || ids.has(t.id)) continue;
       const title = str(t.title, 100).trim(); if (!title) continue;
       ids.add(t.id);
-      out.tasks.push({
+      out.tasks.push(R0.keepExtra(t, {
         id: t.id, title, icon: window.LembrancaRules.clip(str(t.icon, 32), 4) || '✅', cat: CATS[t.cat] ? t.cat : 'outros', who: ['ele', 'ela', 'ambos'].includes(t.who) ? t.who : 'ambos',
         repeat: normRepeat(t.repeat), due: isDate(t.due) ? t.due : null, active: t.active !== false, urgent: t.urgent === true,
         meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30)
-      });
+      }));
     }
     const dids = new Set();
     for (const d of arr(g.done)) {
       if (!d || typeof d !== 'object' || !okId(d.id) || dids.has(d.id) || !PEOPLE.includes(d.by) || !isDate(d.date)) continue;
       dids.add(d.id);
-      out.done.push({ id: d.id, taskId: okId(d.taskId) ? d.taskId : '', title: str(d.title, 100), icon: window.LembrancaRules.clip(str(d.icon, 32), 4), cat: CATS[d.cat] ? d.cat : 'outros', by: d.by,
+      out.done.push(R0.keepExtra(d, { id: d.id, taskId: okId(d.taskId) ? d.taskId : '', title: str(d.title, 100), icon: window.LembrancaRules.clip(str(d.icon, 32), 4), cat: CATS[d.cat] ? d.cat : 'outros', by: d.by,
         at: str(d.at, 40), date: d.date, prevDue: isDate(d.prevDue) ? d.prevDue : null, prevActive: d.prevActive !== false, prevUrgent: d.prevUrgent === true,
-        shopIds: arr(d.shopIds).filter(okId).slice(0, 300) });
+        shopIds: arr(d.shopIds).filter(okId).slice(0, 300) }));
     }
     out.done.sort((a, b) => (a.at < b.at ? -1 : 1));
     // Listas de compras (qualquer tipo de item) e seus itens; cada lista pode estar vinculada a uma tarefa
@@ -78,15 +79,15 @@
       if (!l || typeof l !== 'object' || !okId(l.id) || lids.has(l.id)) continue;
       const name = str(l.name, 60).trim(); if (!name) continue;
       lids.add(l.id);
-      out.lists.push({ id: l.id, name, icon: window.LembrancaRules.clip(str(l.icon, 32), 4) || '🛒', taskId: okId(l.taskId) ? l.taskId : '', created: isDate(l.created) ? l.created : today() });
+      out.lists.push(R0.keepExtra(l, { id: l.id, name, icon: window.LembrancaRules.clip(str(l.icon, 32), 4) || '🛒', taskId: okId(l.taskId) ? l.taskId : '', created: isDate(l.created) ? l.created : today() }, ['kind']));
     }
     const iids = new Set();
     for (const it of arr(g.items)) {
       if (!it || typeof it !== 'object' || !okId(it.id) || iids.has(it.id) || !lids.has(it.list)) continue;
       const name = str(it.name, 80).trim(); if (!name) continue;
       iids.add(it.id);
-      out.items.push({ id: it.id, list: it.list, name, qty: str(it.qty, 30).trim(), done: it.done === true, doneAt: isDate(it.doneAt) ? it.doneAt : null,
-        added: isDate(it.added) ? it.added : today(), source: it.source === 'cardapio' ? 'cardapio' : 'manual' });
+      out.items.push(R0.keepExtra(it, { id: it.id, list: it.list, name, qty: str(it.qty, 30).trim(), done: it.done === true, doneAt: isDate(it.doneAt) ? it.doneAt : null,
+        added: isDate(it.added) ? it.added : today(), source: it.source === 'cardapio' ? 'cardapio' : 'manual' }, ['kind']));
     }
     return out;
   }
@@ -198,7 +199,7 @@
       <div class="g-summary">
         <span class="g-chip c-urgente">${counts.urgente} urgente${counts.urgente === 1 ? '' : 's'}</span>
         <span class="g-chip c-hoje">${counts.hoje} hoje</span>
-        <span class="g-chip c-feitas" id="gToDone">✔ ${doneToday.length} feita${doneToday.length === 1 ? '' : 's'} hoje</span>
+        <button class="g-chip c-feitas" id="gToDone">✔ ${doneToday.length} feita${doneToday.length === 1 ? '' : 's'} hoje</button>
       </div>
       ${!g.tasks.length ? `<section class="g-empty">${ART.robo}${ART.maid}<h3>Bem-vindos ao Governança!</h3>
           <p class="muted">Cadastre as tarefas da casa e marque quem fez cada uma.</p>
@@ -208,10 +209,13 @@
       ${later.length ? `<button class="g-later-btn" id="gLater">${st.showLater ? '▾' : '▸'} Próximas (${later.length})</button>
         ${st.showLater ? `<div class="g-stack later">${later.map(x => card(x.t, x.lv, td)).join('')}</div>` : ''}` : ''}
       ${g.tasks.length ? '<button class="fab g-fab" id="gAdd" aria-label="Nova tarefa">+</button>' : ''}`;
-    $$('.g-card', m).forEach(c => c.onclick = ev => {
-      if (ev.target.closest('[data-meal]') || ev.target.closest('[data-list]')) return;
-      if (ev.target.closest('[data-edit]')) { editTask(c.dataset.id); return; }
-      askWho(c.dataset.id, c);
+    $$('.g-card', m).forEach(c => {
+      c.onclick = ev => {
+        if (ev.target.closest('[data-meal]') || ev.target.closest('[data-list]')) return;
+        if (ev.target.closest('[data-edit]')) { editTask(c.dataset.id); return; }
+        askWho(c.dataset.id, c);
+      };
+      c.onkeydown = ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === c) { ev.preventDefault(); askWho(c.dataset.id, c); } };
     });
     $$('[data-meal]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); const t = byId(b.dataset.meal); if (t) A.openMeal(today(), t.meal); });
     $$('[data-list]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); go('compras', b.dataset.list); });
@@ -371,19 +375,15 @@
       <p class="muted g-shop-intro">Listas de compras de qualquer coisa — mercado, farmácia, casa, escola. Vincule uma lista a uma tarefa: a data aparece aqui e a lista aparece no card da tarefa.</p>
       ${lists.length ? `<div class="g-lists">${lists.map(x => {
         const p = pendingOf(x.id); const all = itemsOf(x.id).length;
-        return `<div class="g-lcard" data-open="${e(x.id)}" role="button" tabindex="0" aria-label="Abrir a lista ${e(x.name)}">
-          <div class="g-lc-top"><span class="g-ico">${e(x.icon)}</span><b>${e(x.name)}</b><span class="g-lc-n">${p.length ? nItens(p.length) : all ? 'tudo comprado ✔' : 'vazia'}</span></div>
-          ${p.length ? `<p class="g-lc-prev">${e(preview(p))}</p>` : ''}
+        return `<div class="g-lcard" data-open="${e(x.id)}">
+          <button class="g-lc-open" data-openb="${e(x.id)}"><span class="g-lc-top"><span class="g-ico" aria-hidden="true">${e(x.icon)}</span><b>${e(x.name)}</b><span class="g-lc-n">${p.length ? nItens(p.length) : all ? 'tudo comprado ✔' : 'vazia'}</span></span>
+          ${p.length ? `<span class="g-lc-prev">${e(preview(p))}</span>` : ''}</button>
           ${linkedTaskHTML(x, td)}</div>`;
       }).join('')}</div>`
         : `<section class="g-empty"><h3>Nenhuma lista ainda</h3><p class="muted">Crie a primeira lista — por exemplo “Mercado” ou “Farmácia”.</p><button class="btn btn-pink wide" id="lFirst">➕ Criar uma lista</button></section>`}
       <button class="btn wide g-import" id="lImport">📥 Importar lista (colar texto ou arquivo)</button>
       ${lists.length ? '<button class="fab g-fab" id="lAdd" aria-label="Nova lista">+</button>' : ''}`;
-    $$('.g-lcard', m).forEach(c => {
-      const open = () => go('compras', c.dataset.open);
-      c.onclick = ev => { if (ev.target.closest('[data-link]') || ev.target.closest('[data-task]')) return; open(); };
-      c.onkeydown = ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === c) { ev.preventDefault(); open(); } };
-    });
+    $$('.g-lcard', m).forEach(c => { c.onclick = ev => { if (ev.target.closest('[data-link]') || ev.target.closest('[data-task]')) return; go('compras', c.dataset.open); }; });
     bindLinkButtons(m);
     const lf = $('#lFirst', m); if (lf) lf.onclick = () => editList(null);
     $('#lImport', m).onclick = () => openImport(null);
@@ -446,8 +446,19 @@
       setTimeout(() => { const i = document.getElementById('lName'); if (i) i.focus(); }, 50);
     };
     $$('[data-item]', m).forEach(c => c.onchange = () => { const x = (G().items || []).find(y => y.id === c.dataset.item); if (!x) return; x.done = c.checked; x.doneAt = c.checked ? today() : null; A.save(); A.render(); });
-    $$('[data-del]', m).forEach(b => b.onclick = () => { G().items = G().items.filter(y => y.id !== b.dataset.del); A.save(); A.render(); });
-    const cl = $('#lClear', m); if (cl) cl.onclick = () => { G().items = G().items.filter(y => !(y.list === id && y.done)); A.save(); A.render(); A.toast('Comprados removidos da lista'); };
+    // remover com “Desfazer”: os itens voltam na mesma posição
+    const removeItems = (pred, msg) => {
+      const all = G().items; const gone = all.map((y, i) => [y, i]).filter(([y]) => pred(y)); if (!gone.length) return;
+      G().items = all.filter(y => !pred(y)); A.save(); A.render();
+      A.toast(msg(gone.length), { label: 'Desfazer', run: () => {
+        if (!listById(id)) return A.toast('A lista foi excluída');
+        const cur = G().items; const have = new Set(cur.map(y => y.id));
+        gone.forEach(([y, i]) => { if (!have.has(y.id)) cur.splice(Math.min(i, cur.length), 0, y); });
+        A.save(); A.render();
+      } });
+    };
+    $$('[data-del]', m).forEach(b => b.onclick = () => { const x = (G().items || []).find(y => y.id === b.dataset.del); removeItems(y => y.id === b.dataset.del, () => `“${x ? x.name : 'Item'}” removido`); });
+    const cl = $('#lClear', m); if (cl) cl.onclick = () => removeItems(y => y.list === id && y.done, n => `${nItens(n)} comprado${n === 1 ? '' : 's'} removido${n === 1 ? '' : 's'} da lista`);
     const sh = $('#lShare', m); if (sh) sh.onclick = () => A.shareText(`${l.icon} ${l.name}\n` + pendingOf(id).map(x => `• ${x.name}${x.qty ? ' — ' + x.qty : ''}`).join('\n'));
     $('#lDel', m).onclick = async () => {
       if (!(await window.__askConfirm(`Excluir a lista “${l.name}”?`, `${nItens(itemsOf(id).length)} serão apagados. A tarefa vinculada continua existindo.`, 'Excluir', true))) return;
@@ -469,61 +480,41 @@
       };
     };
   }
-  // Importar lista: texto colado de outro app (WhatsApp, Keep, Notas…) ou arquivo .txt/.csv
-  const BULLET = /^(?:-\s*\[[ xX✓]\]|\[[ xX✓]?\]|[-*•·◦▪●○■□☐☑✓✔✅❌]|\d{1,3}[.)-](?!\d))\s*/;
-  const DONE_MARK = /^(?:-\s*)?\[[xX✓]\]|^[☑✓✔✅■]/;
-  function parseItems(text, isCsv) {
-    let lines = String(text || '').replace(/\r/g, '').replace(/\u00a0/g, ' ').split('\n').map(l => l.trim()).filter(Boolean);
-    if (lines.length === 1 && /[,;]/.test(lines[0])) lines = lines[0].split(/[,;]/).map(x => x.trim()).filter(Boolean);
-    let title = '';
-    // primeira linha sem marcador seguida de linhas com marcador = nome da lista (como o “Compartilhar” do próprio app)
-    if (lines.length > 1 && !BULLET.test(lines[0]) && lines.slice(1).some(l => BULLET.test(l))) title = lines.shift().replace(/^[^\p{L}\p{N}]+/u, '').replace(/[:：]\s*$/, '').trim().slice(0, 60);
-    const items = [];
-    lines.forEach((l, i) => {
-      let name = l, qty = '';
-      if (isCsv) {
-        const cols = l.split(l.includes(';') ? ';' : ',').map(c => c.trim().replace(/^"|"$/g, ''));
-        if (i === 0 && ['item', 'itens', 'nome', 'produto', 'produtos', 'descricao'].includes(A.norm(cols[0]))) return;
-        name = cols[0]; qty = cols[1] || '';
-      }
-      const done = DONE_MARK.test(name);
-      for (let k = 0; k < 2; k++) name = name.replace(BULLET, '');
-      name = name.replace(/~~/g, '').trim();
-      let m;
-      if (!qty && (m = name.match(/^(.*?)\s+[—–-]\s+(.{1,30})$/))) { name = m[1]; qty = m[2]; }
-      else if (!qty && (m = name.match(/^(.*?)\s*\(([^)]{1,30})\)$/))) { name = m[1]; qty = m[2]; }
-      else if (!qty && (m = name.match(/^(\d+(?:[.,]\d+)?\s*(?:x|un|und|kg|g|l|ml|pct|pcts|cx|dz|lata|latas)?\.?)\s+(.+)$/i))) { qty = m[1]; name = m[2]; }
-      else if (!qty && (m = name.match(/^(.*?)\s*[x×]\s*(\d{1,3})$/i))) { name = m[1]; qty = m[2]; }
-      name = name.replace(/[:：]\s*$/, '').trim();
-      if (name && /[\p{L}\p{N}]/u.test(name)) items.push({ name: name.slice(0, 80), qty: qty.trim().slice(0, 30), done });
-    });
-    return { title, items: items.slice(0, 300) };
-  }
+  // Importar lista: texto colado de outro app (WhatsApp, Keep, Notas…) ou arquivo .txt/.csv (leitor em rules.js)
   function openImport(listId) {
     const target = listId ? listById(listId) : null;
     const sh = A.openSheet(target ? `Importar para “${target.name}”` : 'Importar lista de compras', `
-      <p class="muted">Cole o texto copiado de outro aplicativo (WhatsApp, Keep, Notas…) ou escolha um arquivo .txt ou .csv. Um item por linha; marcadores como “•”, “-”, “☐” e “[ ]” são ignorados, e quantidades como “Leite — 2” ou “2 kg arroz” são reconhecidas.</p>
+      <p class="muted">Cole o texto copiado de outro aplicativo (WhatsApp, Keep, Notas…) ou escolha um arquivo .txt ou .csv. Um item por linha; marcadores como “•”, “-”, “☐” e “[ ]” são ignorados, e quantidades como “Leite — 2”, “Leite 1,5 L” ou “2 kg arroz” são reconhecidas.</p>
       ${target ? '' : '<label class="field"><span>Nome da lista</span><input id="imN" placeholder="ex.: Mercado" maxlength="60"></label>'}
       <label class="field"><span>Itens</span><textarea id="imT" rows="7" placeholder="• Leite — 2\n• Pão\n☐ Pilhas AA"></textarea></label>
-      <label class="btn wide g-file">📄 Escolher arquivo (.txt, .csv)<input type="file" id="imF" accept=".txt,.csv,.md,text/plain,text/csv,text/markdown" hidden></label>
-      <p class="muted" id="imP"></p>
+      <input type="file" id="imF" accept=".txt,.csv,.md,text/plain,text/csv,text/markdown" hidden>
+      <button class="btn wide" id="imFB" type="button">📄 Escolher arquivo (.txt, .csv)</button>
+      <p class="muted" id="imP" aria-live="polite"></p>
       <div class="sheet-actions sticky-actions"><button class="btn" id="imNo">Cancelar</button><button class="btn btn-pink" id="imOk">Importar</button></div>`, 'g-sheet');
     const $s = q => sh.body.querySelector(q);
     let csv = false;
-    const preview = () => { const r = parseItems($s('#imT').value, csv); const nm = $s('#imN'); if (nm && r.title && !nm.value.trim()) nm.value = r.title; $s('#imP').textContent = r.items.length ? `${nItens(r.items.length)}: ${preview4(r.items)}` : ''; };
-    const preview4 = it => it.slice(0, 5).map(x => x.name + (x.qty ? ` (${x.qty})` : '')).join(', ') + (it.length > 5 ? '…' : '');
-    $s('#imT').addEventListener('input', () => { csv = false; preview(); });
+    const parse = () => R.parseShopText($s('#imT').value, { csv, intoList: !!target });
+    const show = () => {
+      const r = parse(); const nm = $s('#imN');
+      if (nm && r.title && !nm.dataset.touched) nm.value = r.title;
+      const done = r.items.filter(x => x.done).length;
+      $s('#imP').textContent = r.items.length ? `${r.title && !target ? `Lista “${r.title}” · ` : ''}${nItens(r.items.length)}${done ? ` (${done} já comprado${done === 1 ? '' : 's'})` : ''}: ${r.items.slice(0, 5).map(x => x.name + (x.qty ? ` (${x.qty})` : '')).join(', ')}${r.items.length > 5 ? '…' : ''}` : '';
+    };
+    const nmI = $s('#imN'); if (nmI) nmI.addEventListener('input', () => { nmI.dataset.touched = '1'; });
+    // depois de carregar um CSV, editar o texto continua lendo como CSV enquanto ele tiver cara de CSV
+    $s('#imT').addEventListener('input', () => { if (csv && !/[;,\t]/.test($s('#imT').value)) csv = false; show(); });
+    $s('#imFB').onclick = () => $s('#imF').click();
     $s('#imF').onchange = async ev => {
       const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!f) return;
       if (f.size > 500000) return A.toast('Arquivo grande demais');
       csv = /\.csv$/i.test(f.name) || f.type === 'text/csv';
-      $s('#imT').value = await f.text();
-      const nm = $s('#imN'); if (nm && !nm.value.trim()) { const r = parseItems($s('#imT').value, csv); nm.value = (r.title || f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')).trim().slice(0, 60); }
-      preview();
+      $s('#imT').value = R.decodeText(await f.arrayBuffer());
+      const nm = $s('#imN'); if (nm && !nm.dataset.touched) { const r = parse(); nm.value = (r.title || f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')).trim().slice(0, 60); }
+      show();
     };
     $s('#imNo').onclick = () => A.closeSheet();
     $s('#imOk').onclick = () => {
-      const r = parseItems($s('#imT').value, csv);
+      const r = parse();
       if (!r.items.length) return A.toast('Nenhum item encontrado no texto');
       let L = listId ? listById(listId) : null;
       if (listId && !L) { A.closeSheet(); return A.render(); }
@@ -540,8 +531,6 @@
       A.toast(n ? `📥 ${nItens(n)} importado${n === 1 ? '' : 's'} para “${L.name}”` : 'Todos os itens já estavam na lista');
     };
   }
-  // para os testes
-  window.__parseShopText = (t, c) => parseItems(t, c);
 
   // Nova lista (nome, ícone e itens iniciais) ou renomear
   function editList(id) {
@@ -549,7 +538,7 @@
     const icon = cur ? cur.icon : '🛒';
     const sh = A.openSheet(cur ? 'Editar lista' : 'Nova lista de compras', `
       <label class="field"><span>Nome da lista</span><input id="lN" value="${e(cur ? cur.name : '')}" placeholder="ex.: Mercado, Farmácia, Material escolar" maxlength="60"></label>
-      <div class="field"><span>Ícone</span><div class="g-icons">${LIST_ICONS.map(i => `<label><input type="radio" name="li" value="${i}" ${icon === i ? 'checked' : ''}><i>${i}</i></label>`).join('')}</div></div>
+      <div class="field"><span>Ícone</span><div class="g-icons">${(LIST_ICONS.includes(icon) ? LIST_ICONS : [icon].concat(LIST_ICONS)).map(i => `<label><input type="radio" name="li" value="${i}" ${icon === i ? 'checked' : ''}><i>${i}</i></label>`).join('')}</div></div>
       ${cur ? '' : '<label class="field"><span>Itens (opcional, um por linha)</span><textarea id="lI" rows="4" placeholder="Leite\nPão\nPilhas AA"></textarea></label>'}
       <div class="sheet-actions"><button class="btn btn-pink" id="lSave">${cur ? 'Salvar' : 'Criar lista'}</button></div>`, 'g-sheet');
     const $s = q => sh.body.querySelector(q);
@@ -610,15 +599,22 @@
     $('#gSug2', m).onclick = () => openSuggestions();
     bindRemind(m);
     $$('[data-person]', m).forEach(b => b.onclick = () => {
-      const p = b.dataset.person; const nv = prompt(`Nome de quem é “${p === 'ele' ? 'Ele' : 'Ela'}”:`, g.people[p].name);
-      if (nv && nv.trim()) { g.people[p].name = nv.trim().slice(0, 30); A.save(); A.render(); }
+      const p = b.dataset.person;
+      const sh = A.openSheet(`Nome de quem é “${p === 'ele' ? 'Ele' : 'Ela'}”`, `
+        <label class="field"><span>Nome</span><input id="pN" value="${e(g.people[p].name)}" maxlength="30"></label>
+        <div class="sheet-actions"><button class="btn btn-pink" id="pOk">Salvar</button></div>`, 'g-sheet');
+      const inp = sh.body.querySelector('#pN');
+      const ok = () => { const nv = inp.value.trim(); if (!nv) return A.toast('Escreva um nome'); G().people[p].name = nv.slice(0, 30); A.save(); A.closeSheet(); A.render(); };
+      sh.body.querySelector('#pOk').onclick = ok; inp.onkeydown = ev => { if (ev.key === 'Enter') ok(); };
+      setTimeout(() => { inp.focus(); inp.select(); }, 60);
     });
   }
 
   function editTask(id, preset, onSaved) {
     const isNew = !id;
     const g = G(); const td = today();
-    const t = id ? JSON.parse(JSON.stringify(byId(id))) : Object.assign({ id: uid('t'), title: '', icon: '🧹', cat: 'limpeza', who: 'ambos', repeat: { type: 'none' }, due: td, active: true, urgent: false, meal: null, notes: '', created: td }, preset || {});
+    const src = id ? byId(id) : null; if (id && !src) { A.toast('Esta tarefa foi removida no outro aparelho'); A.render(); return; }
+    const t = id ? JSON.parse(JSON.stringify(src)) : Object.assign({ id: uid('t'), title: '', icon: '🧹', cat: 'limpeza', who: 'ambos', repeat: { type: 'none' }, due: td, active: true, urgent: false, meal: null, notes: '', created: td }, preset || {});
     if (!t) return;
     t.repeat = normRepeat(t.repeat);
     const sh = A.openSheet(isNew ? 'Nova tarefa' : 'Editar tarefa', `

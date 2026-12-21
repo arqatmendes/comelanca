@@ -70,7 +70,7 @@ public class Reminders extends BroadcastReceiver {
         } else {
             b = new Notification.Builder(ctx);
         }
-        Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("module", "gov");
+        Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("module", "gov");
         PendingIntent pi = PendingIntent.getActivity(ctx, 100, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         b.setSmallIcon(R.drawable.ic_notify).setContentTitle(title == null ? "Lembrança" : title).setContentText(body == null ? "" : body)
             .setStyle(new Notification.BigTextStyle().bigText(body == null ? "" : body)).setAutoCancel(true).setContentIntent(pi).setColor(0xFF14B8A6);
