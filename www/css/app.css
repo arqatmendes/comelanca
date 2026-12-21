@@ -403,3 +403,17 @@ body.mod-gov {
 .g-icons input { display: none; } .g-icons i { display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #cbd5e1; border-radius: 10px; font-style: normal; font-size: 1.25rem; background: #fff; }
 .g-icons input:checked + i { border-color: #14B8A6; box-shadow: 0 0 0 2px #14B8A6; background: #DDF5F1; }
 .sheet.g-sheet .sheet-head { background: #14B8A6; } .sheet.g-sheet .sheet-head h2 { -webkit-text-stroke: 1.4px #1E293B; }
+
+/* Lista de compras */
+.shop-add { display: grid; grid-template-columns: 1fr 72px 46px; gap: 6px; margin-bottom: 8px; }
+.shop-add .btn { padding: 0; font-size: 1.4rem; border-radius: 50%; width: 44px; height: 44px; }
+.shop-qty { text-align: center; padding-left: 8px; padding-right: 8px; }
+.shop-gov { margin: 10px 0; background: #DDF5F1; } .shop-gov.on { background: #E6F0FF; } .shop-gov p { margin: 4px 0 8px; }
+.shop-h { margin: 14px 2px 6px; font-family: Fredoka, sans-serif; font-weight: 600; }
+.shop-list { display: grid; gap: 6px; }
+.shop-row { display: flex; align-items: center; gap: 10px; background: var(--paper); border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; }
+.shop-row.done { opacity: .55; } .shop-row.done .shop-name b { text-decoration: line-through; }
+.shop-name { flex: 1; min-width: 0; } .shop-name small { color: var(--ink-soft); font-weight: 700; }
+.shop-check input { display: none; } .shop-check i { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; }
+.shop-check input:checked + i { background: var(--sage); } .shop-check input:checked + i::after { content: '✓'; font-weight: 900; }
+.tabs .tab { padding-left: 1px; padding-right: 1px; } .tabs .tab span { font-size: .62rem; }

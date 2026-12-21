@@ -86,6 +86,14 @@
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
     out.meta = { lastBackup: isDate(meta.lastBackup) ? meta.lastBackup : null, created: isDate(meta.created) ? meta.created : today() };
     out.gov = window.Gov ? window.Gov.normalize(raw.gov) : (raw.gov || { people: {}, tasks: [], done: [] });
+    const sids = new Set(); out.shopping = [];
+    for (const it of arr(raw.shopping)) {
+      if (!it || typeof it !== 'object' || !okId(it.id) || sids.has(it.id)) continue;
+      const name = str(it.name, 80).trim(); if (!name) continue;
+      sids.add(it.id);
+      out.shopping.push({ id: it.id, name, qty: str(it.qty, 30).trim(), done: it.done === true, source: it.source === 'cardapio' ? 'cardapio' : 'manual',
+        added: isDate(it.added) ? it.added : today(), doneAt: isDate(it.doneAt) ? it.doneAt : null });
+    }
     return out;
   }
   function normSchoolEntry(e) {
@@ -249,6 +257,7 @@
   const TABS = [
     { key: 'agenda', label: 'Agenda', icon: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/>' },
     { key: 'pratos', label: 'Pratos', icon: '<path d="M4 11a8 8 0 0 0 16 0z"/><path d="M12 3v3M2.5 11h19"/>' },
+    { key: 'compras', label: 'Compras', icon: '<path d="M3 4h2.5l2.2 11h10.6L20.5 7H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>' },
     { key: 'receitas', label: 'Receitas', icon: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>' },
     { key: 'cadastro', label: 'Cadastro', icon: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>' }
   ];
@@ -291,7 +300,7 @@
     if (state.kid !== 'all' && !kid(state.kid)) state.kid = 'all';
     const app = $('#app');
     if (!TABS.some(t => t.key === state.view)) state.view = 'agenda';
-    const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', receitas: 'Receitas', cadastro: 'Cadastro' };
+    const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', compras: 'Lista de Compras', receitas: 'Receitas', cadastro: 'Cadastro' };
     app.innerHTML = `
       <header class="top">${modSwitchHTML()}<h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
       <main id="main" class="view-${state.view}"></main>
@@ -300,7 +309,7 @@
     $('#syncDot', app).onclick = () => go('cadastro');
     bindModSwitch(app);
     updateSyncDot();
-    ({ agenda: renderAgenda, pratos: renderDishes, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
+    ({ agenda: renderAgenda, pratos: renderDishes, compras: renderShopping, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
   }
 
   function renderGov() {
@@ -845,6 +854,100 @@
     if (k.age !== '' && k.age != null) return `${k.age} anos — cadastre a data de nascimento`;
     return 'Data de nascimento não informada';
   }
+  // ---------- Lista de compras ----------
+  const shopTask = () => window.Gov ? db.gov.tasks.find(t => t.shop && t.active) : null;
+  // Ingredientes dos pratos planejados de hoje até daqui a 6 dias
+  function weekIngredients() {
+    const t = today(); const count = new Map();
+    for (let i = 0; i < 7; i++) {
+      const day = db.plan[addDays(t, i)] || {};
+      for (const k in day) for (const id of day[k].items) {
+        const d = dish(id); if (!d) continue;
+        d.ingredients.forEach(ing => { const key = norm(ing); if (!key || ['sal', 'agua', 'oleo'].includes(key)) return; const e = count.get(key) || { name: ing, dishes: new Set() }; e.dishes.add(d.name); count.set(key, e); });
+      }
+    }
+    const have = new Set(db.shopping.filter(x => !x.done).map(x => norm(x.name)));
+    return Array.from(count.entries()).filter(([k]) => !have.has(k)).map(([, e]) => ({ name: e.name, dishes: Array.from(e.dishes) }))
+      .sort((a, b) => b.dishes.length - a.dishes.length || a.name.localeCompare(b.name));
+  }
+  function addShopItem(name, qty, source) {
+    name = String(name || '').trim().slice(0, 80); if (!name) return false;
+    const ex = db.shopping.find(x => !x.done && norm(x.name) === norm(name));
+    if (ex) { if (qty) ex.qty = qty; return false; }
+    db.shopping.push({ id: uid('s'), name: name[0].toUpperCase() + name.slice(1), qty: String(qty || '').trim().slice(0, 30), done: false, source: source || 'manual', added: today(), doneAt: null });
+    return true;
+  }
+  function syncShopTask() { // mantém o título da tarefa de compras com o número de itens
+    const t = shopTask(); if (!t) return;
+    const n = db.shopping.filter(x => !x.done).length;
+    t.title = n ? `Fazer as compras (${n} ${n === 1 ? 'item' : 'itens'})` : 'Fazer as compras';
+  }
+  function shopText() {
+    const pend = db.shopping.filter(x => !x.done);
+    return { count: pend.length, preview: pend.slice(0, 4).map(x => x.name).join(', ') + (pend.length > 4 ? '…' : '') };
+  }
+  // Concluir a tarefa de compras no Governança marca os itens como comprados
+  function shopDone() { const td = today(); let n = 0; db.shopping.forEach(x => { if (!x.done) { x.done = true; x.doneAt = td; n++; } }); return n; }
+  function openShopping() { state.module = 'come'; go('compras'); const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left'); }
+
+  function renderShopping() {
+    const m = $('#main');
+    const pend = db.shopping.filter(x => !x.done); const bought = db.shopping.filter(x => x.done);
+    const st = shopTask();
+    const row = x => `<div class="shop-row ${x.done ? 'done' : ''}">
+        <label class="shop-check"><input type="checkbox" data-shop="${esc(x.id)}" ${x.done ? 'checked' : ''}><i></i></label>
+        <span class="shop-name"><b>${esc(x.name)}</b>${x.qty ? ` <small>${esc(x.qty)}</small>` : ''}${x.source === 'cardapio' ? ' <small class="tag">cardápio</small>' : ''}</span>
+        <button class="x" data-del="${esc(x.id)}" aria-label="Remover ${esc(x.name)}">✕</button></div>`;
+    m.innerHTML = `
+      <form class="shop-add" id="shopAdd" autocomplete="off">
+        <input class="pill search" id="shopName" placeholder="Adicionar item (ex.: leite)" enterkeyhint="done" maxlength="80">
+        <input class="pill search shop-qty" id="shopQty" placeholder="Qtd." maxlength="30">
+        <button class="btn btn-pink" type="submit" aria-label="Adicionar">+</button>
+      </form>
+      <button class="btn wide" id="shopWeek">🥕 Ingredientes do cardápio da semana</button>
+      ${window.Gov ? `<section class="card-plain shop-gov ${st ? 'on' : ''}">
+        ${st ? `<b>🏠 Tarefa no Governança: “${esc(st.title)}”</b><p class="muted">Ao concluir a tarefa no Governança, os itens da lista ficam marcados como comprados.</p>
+          <button class="btn wide" id="shopGoTask">Ver no Governança ›</button>`
+          : `<b>🏠 Virar tarefa no Governança</b><p class="muted">Cria a tarefa “Fazer as compras” na pilha de tarefas, com esta lista.</p>
+          <button class="btn btn-pink wide" id="shopToTask" ${pend.length ? '' : 'disabled'}>🛒 Virar tarefa no Governança</button>`}
+      </section>` : ''}
+      <h3 class="shop-h">Para comprar <small class="muted">(${pend.length})</small></h3>
+      <div class="shop-list">${pend.map(row).join('') || '<p class="muted center">A lista está vazia. Adicione itens acima.</p>'}</div>
+      ${bought.length ? `<h3 class="shop-h">Comprados <small class="muted">(${bought.length})</small></h3><div class="shop-list">${bought.map(row).join('')}</div>
+        <div class="actions"><button class="btn" id="shopClear">🧹 Limpar comprados</button></div>` : ''}
+      ${pend.length ? '<div class="actions"><button class="btn" id="shopShare">📋 Compartilhar lista</button></div>' : ''}`;
+    $('#shopAdd', m).onsubmit = e => {
+      e.preventDefault();
+      const nm = $('#shopName', m).value; if (!nm.trim()) return toast('Digite um item');
+      const ok = addShopItem(nm, $('#shopQty', m).value, 'manual');
+      syncShopTask(); save(); render(); toast(ok ? 'Item adicionado' : 'Esse item já está na lista');
+      setTimeout(() => { const i = $('#shopName'); if (i) i.focus(); }, 50);
+    };
+    $$('[data-shop]', m).forEach(c => c.onchange = () => { const x = db.shopping.find(y => y.id === c.dataset.shop); if (!x) return; x.done = c.checked; x.doneAt = c.checked ? today() : null; syncShopTask(); save(); render(); });
+    $$('[data-del]', m).forEach(b => b.onclick = () => { db.shopping = db.shopping.filter(y => y.id !== b.dataset.del); syncShopTask(); save(); render(); });
+    const cl = $('#shopClear', m); if (cl) cl.onclick = () => { db.shopping = db.shopping.filter(y => !y.done); save(); render(); toast('Comprados removidos da lista'); };
+    const sh = $('#shopShare', m); if (sh) sh.onclick = () => shareText('Lista de compras\n' + pend.map(x => `• ${x.name}${x.qty ? ' — ' + x.qty : ''}`).join('\n'));
+    const tt = $('#shopToTask', m); if (tt) tt.onclick = () => {
+      const td = today();
+      db.gov.tasks.push({ id: uid('t'), title: 'Fazer as compras', icon: '🛒', cat: 'compras', who: 'ambos', repeat: { type: 'none' }, due: td, active: true, urgent: false, meal: null, notes: '', created: td, source: 'lista', shop: true });
+      syncShopTask(); save(); render(); toast('Tarefa criada no Governança 🛒');
+    };
+    const gt = $('#shopGoTask', m); if (gt) gt.onclick = () => { switchModule('gov', 'right'); };
+    $('#shopWeek', m).onclick = () => {
+      const list = weekIngredients();
+      if (!list.length) return toast(Object.keys(db.plan).length ? 'Os ingredientes do cardápio da semana já estão na lista' : 'Nenhum prato planejado nos próximos 7 dias');
+      const sh2 = openSheet('Ingredientes da semana', `
+        <p class="muted">Ingredientes dos pratos planejados de hoje até ${fmtShort(addDays(today(), 6))}. Desmarque o que já tem em casa.</p>
+        <div class="stack">${list.map((x, i) => `<label class="opt"><input type="checkbox" data-wi="${i}" checked><span>${esc(x.name)} <small class="muted">· ${esc(x.dishes.slice(0, 3).join(', '))}${x.dishes.length > 3 ? '…' : ''}</small></span></label>`).join('')}</div>
+        <div class="sheet-actions sticky-actions"><button class="btn" id="wiNo">Cancelar</button><button class="btn btn-pink" id="wiOk">Adicionar à lista</button></div>`);
+      $('#wiNo', sh2.body).onclick = () => closeSheet();
+      $('#wiOk', sh2.body).onclick = () => {
+        let n = 0; $$('[data-wi]', sh2.body).forEach(c => { if (c.checked && addShopItem(list[+c.dataset.wi].name, '', 'cardapio')) n++; });
+        syncShopTask(); save(); closeSheet(); render(); toast(n ? `${n} ingrediente(s) adicionado(s)` : 'Nada novo para adicionar');
+      };
+    };
+  }
+
   function renderCadastro() {
     const m = $('#main');
     const schoolDays = Object.keys(db.school);
@@ -1311,7 +1414,7 @@
     const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left');
     setTimeout(() => { const el = $('.meal-' + slotKey + '.meal'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120);
   }
-  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal };
+  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, openShopping };
 
   // API exposta à aba de receitas
   const API = {

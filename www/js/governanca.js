@@ -67,7 +67,8 @@
       out.tasks.push({
         id: t.id, title, icon: str(t.icon, 8) || '✅', cat: CATS[t.cat] ? t.cat : 'outros', who: ['ele', 'ela', 'ambos'].includes(t.who) ? t.who : 'ambos',
         repeat: normRepeat(t.repeat), due: isDate(t.due) ? t.due : null, active: t.active !== false, urgent: t.urgent === true,
-        meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30)
+        meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30),
+        shop: t.shop === true
       });
     }
     const dids = new Set();
@@ -235,11 +236,12 @@
         ${st.showLater ? `<div class="g-stack later">${later.map(x => card(x.t, x.lv, td)).join('')}</div>` : ''}` : ''}
       ${g.tasks.length ? '<button class="fab g-fab" id="gAdd" aria-label="Nova tarefa">+</button>' : ''}`;
     $$('.g-card', m).forEach(c => c.onclick = ev => {
-      if (ev.target.closest('[data-meal]')) return;
+      if (ev.target.closest('[data-meal]') || ev.target.closest('[data-shoplist]')) return;
       if (ev.target.closest('[data-edit]')) { editTask(c.dataset.id); return; }
       askWho(c.dataset.id, c);
     });
     $$('[data-meal]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); const t = byId(b.dataset.meal); if (t) A.openMeal(today(), t.meal); });
+    $$('[data-shoplist]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); A.openShopping(); });
     const gl = $('#gLater', m); if (gl) gl.onclick = () => { st.showLater = !st.showLater; A.render(); };
     const gs = $('#gSuggest', m); if (gs) gs.onclick = () => openSuggestions();
     const gn = $('#gNew', m); if (gn) gn.onclick = () => editTask(null);
@@ -254,6 +256,7 @@
       <div class="g-title"><span class="g-ico">${e(t.icon)}</span>${e(t.title)}</div>
       <div class="g-meta"><span>${t.repeat.type === 'none' ? '• Única' : '↻ ' + e(repeatLabel(t.repeat))}</span>${badge(t.who)}</div>
       ${t.meal ? `<button class="g-meal" data-meal="${e(t.id)}">🍽️ ${e(SLOT_LABEL[t.meal])}: ${e(meal || 'nada planejado')} <b>Ver no Comelança ›</b></button>` : ''}
+      ${t.shop ? (() => { const sh = A.shopText(); return `<button class="g-meal" data-shoplist="1">🛒 ${sh.count ? `${sh.count} ${sh.count === 1 ? 'item' : 'itens'}: ${e(sh.preview)}` : 'lista vazia'} <b>Ver lista ›</b></button>`; })() : ''}
     </div>`;
   }
   const byId = id => G().tasks.find(t => t.id === id);
@@ -276,6 +279,7 @@
       await new Promise(r => setTimeout(r, 650));
     }
     G().done.push(rec);
+    if (t.shop) { const n = A.shopDone(); if (n) setTimeout(() => A.toast(`🛒 ${n} ${n === 1 ? 'item marcado' : 'itens marcados'} como comprado${n === 1 ? '' : 's'}`), 2300); }
     if (t.repeat.type === 'none') { t.active = false; t.urgent = false; }
     else { const base = t.due && t.due > td ? t.due : td; t.due = nextDue(t, base); t.urgent = false; }
     A.save();
