@@ -311,6 +311,7 @@
     const d = dir || (mod === 'come' ? 'left' : 'right');
     state.module = mod; window.scrollTo(0, 0); render();
     app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
+    if (mod === 'gov' && window.Tornado) window.Tornado.play({ duration: 1300 }); // tornado de papéis ao entrar no Governança
   }
   // Tornado de frutas e legumes: ao cadastrar refeição ou prato novo (e na abertura do app, se fechado no Comelança)
   const foodTornado = (ms) => window.Tornado ? window.Tornado.play({ kind: 'food', duration: ms || 1300 }) : Promise.resolve();
