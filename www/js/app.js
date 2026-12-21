@@ -241,7 +241,10 @@
   // ---------- Estado e navegação ----------
   const MODE_KEY = 'comelanca:agendaMode';
   let savedMode = 'dia'; try { savedMode = localStorage.getItem(MODE_KEY) === 'semana' ? 'semana' : 'dia'; } catch (e) { /* sem armazenamento */ }
-  const state = { module: 'gov', view: 'agenda', agendaMode: savedMode, date: today(), week: weekStart(today()), kid: 'all', dishFilter: 'all', dishQuery: '' };
+  // Abre no último módulo usado (Governança ou Comelança)
+  const MOD_KEY = 'lembranca:module';
+  let savedModule = 'gov'; try { savedModule = localStorage.getItem(MOD_KEY) === 'come' ? 'come' : 'gov'; } catch (e) { /* sem armazenamento */ }
+  const state = { module: savedModule, view: 'agenda', agendaMode: savedMode, date: today(), week: weekStart(today()), kid: 'all', dishFilter: 'all', dishQuery: '' };
   function setAgendaMode(mode) { state.agendaMode = mode; try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* ok */ } }
   const TABS = [
     { key: 'agenda', label: 'Agenda', icon: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/>' },
@@ -281,6 +284,7 @@
     app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
   }
   function renderView() {
+    try { localStorage.setItem(MOD_KEY, state.module); } catch (e) { /* ok */ }
     document.body.classList.toggle('mod-gov', state.module === 'gov' && !!window.Gov);
     document.body.classList.toggle('mod-come', !(state.module === 'gov' && window.Gov));
     if (state.module === 'gov' && window.Gov) return renderGov();
