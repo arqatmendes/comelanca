@@ -268,7 +268,7 @@
   ];
   const svgI = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 
-  function go(view) { state.view = view; render(); window.scrollTo(0, 0); }
+  function go(view) { state.view = view; if (isDesk()) state.module = 'come'; render(); window.scrollTo(0, 0); const pc = $('#paneCome'); if (pc && isDesk()) pc.scrollTop = 0; }
 
   function render() {
     try { renderView(); }
@@ -302,17 +302,43 @@
     state.module = mod; window.scrollTo(0, 0); render();
     app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
   }
+  // Notebook (tela larga): Governança e Comelança lado a lado, cada um com suas abas e rolagem
+  const deskMQ = window.matchMedia ? window.matchMedia('(min-width: 1100px) and (hover: hover)') : null;
+  const isDesk = () => !!(deskMQ && deskMQ.matches && window.Gov);
+  if (deskMQ) { const f = () => { const app = $('#app'); if (app) app.innerHTML = ''; render(); }; deskMQ.addEventListener ? deskMQ.addEventListener('change', f) : deskMQ.addListener(f); }
+  function renderDesk() {
+    const app = $('#app');
+    document.body.classList.remove('mod-gov', 'mod-come'); document.body.classList.add('desk');
+    let pg = $('#paneGov'), pc = $('#paneCome');
+    if (!pg || !pc) {
+      app.className = 'desk';
+      app.innerHTML = '<section class="desk-pane mod-gov" id="paneGov" aria-label="Governança"></section><section class="desk-pane mod-come" id="paneCome" aria-label="Comelança"></section>';
+      pg = $('#paneGov'); pc = $('#paneCome');
+      // o módulo "ativo" é o último em que a pessoa mexeu (define o tema das janelas que abrirem)
+      pg.addEventListener('pointerdown', () => { state.module = 'gov'; }, true);
+      pc.addEventListener('pointerdown', () => { state.module = 'come'; }, true);
+    }
+    const sg = pg.scrollTop, sc = pc.scrollTop;
+    renderGov(pg); renderCome(pc);
+    pg.scrollTop = sg; pc.scrollTop = sc;
+  }
   function renderView() {
     try { localStorage.setItem(MOD_KEY, state.module); } catch (e) { /* ok */ }
+    if (isDesk()) return renderDesk();
+    const app0 = $('#app'); if (app0.classList.contains('desk')) { app0.className = ''; app0.innerHTML = ''; }
+    document.body.classList.remove('desk');
     document.body.classList.toggle('mod-gov', state.module === 'gov' && !!window.Gov);
     document.body.classList.toggle('mod-come', !(state.module === 'gov' && window.Gov));
-    if (state.module === 'gov' && window.Gov) return renderGov();
+    if (state.module === 'gov' && window.Gov) return renderGov($('#app'));
+    renderCome($('#app'));
+  }
+  function renderCome(app) {
+    const desk = isDesk();
     if (state.kid !== 'all' && !kid(state.kid)) state.kid = 'all';
-    const app = $('#app');
     if (!TABS.some(t => t.key === state.view)) state.view = 'agenda';
     const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', compras: 'Lista de Compras', receitas: 'Receitas', cadastro: 'Cadastro' };
     app.innerHTML = `
-      <header class="top">${modSwitchHTML()}<h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
+      <header class="top">${desk ? '<p class="desk-mod">Comelança</p>' : modSwitchHTML()}<h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
       <main id="main" class="view-${state.view}"></main>
       <nav class="tabs">${TABS.map(t => `<button class="tab ${state.view === t.key ? 'on' : ''}" data-tab="${t.key}">${svgI(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
     $$('.tab', app).forEach(b => b.onclick = () => go(b.dataset.tab));
@@ -322,16 +348,16 @@
     ({ agenda: renderAgenda, pratos: renderDishes, compras: renderShopping, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
   }
 
-  function renderGov() {
-    const Gv = window.Gov; const app = $('#app');
+  function renderGov(app) {
+    const Gv = window.Gov; const desk = isDesk();
     app.innerHTML = `
-      <header class="top g-top">${modSwitchHTML()}<h1 class="g-h1">${Gv.title()}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
-      <main id="main" class="g-main view-${Gv.view}"></main>
+      <header class="top g-top">${desk ? '<p class="desk-mod">Governança</p>' : modSwitchHTML()}<h1 class="g-h1">${Gv.title()}</h1>${desk ? '' : '<button class="sync-dot" id="syncDot" aria-label="Sincronização"></button>'}</header>
+      <main id="${desk ? 'gmain' : 'main'}" class="g-main view-${Gv.view}"></main>
       <nav class="tabs g-tabs">${Gv.TABS.map(t => `<button class="tab ${Gv.view === t.key ? 'on' : ''}" data-gtab="${t.key}">${svgI(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
     $$('[data-gtab]', app).forEach(b => b.onclick = () => Gv.go(b.dataset.gtab));
-    $('#syncDot', app).onclick = () => { state.module = 'come'; go('cadastro'); };
+    const sd = $('#syncDot', app); if (sd) sd.onclick = () => { state.module = 'come'; go('cadastro'); };
     bindModSwitch(app); updateSyncDot();
-    Gv.render($('#main'));
+    Gv.render($('main', app));
   }
 
   function kidSelect() {
@@ -1071,7 +1097,7 @@
   let current = null;
   function openSheet(title, html, cls = '') {
     closeSheet(true);
-    const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
+    const wrap = document.createElement('div'); wrap.className = 'sheet-wrap' + (isDesk() ? ' deskw ' + (state.module === 'gov' ? 'mod-gov' : 'mod-come') : '');
     const opener = document.activeElement; const hid = 'sh' + Date.now().toString(36);
     wrap.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true" aria-labelledby="${hid}" tabindex="-1"><div class="sheet-head"><h2 class="title-outline" id="${hid}">${esc(title)}</h2><button class="x" aria-label="Fechar">✕</button></div><div class="sheet-body">${html}</div></div>`;
     document.body.appendChild(wrap);
@@ -1154,7 +1180,7 @@
       x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
     }, { passive: true });
     document.addEventListener('touchend', ev => {
-      if (x0 === null || !ok) return; const t = ev.changedTouches[0]; if (!t) return;
+      if (x0 === null || !ok || isDesk()) return; const t = ev.changedTouches[0]; if (!t) return;
       const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
       if (Math.abs(dx) < 70 || Math.abs(dy) > 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - t0 > 700) return;
       if (dx < 0 && state.module === 'gov') switchModule('come', 'left');

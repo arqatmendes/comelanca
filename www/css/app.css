@@ -291,9 +291,11 @@ textarea { resize: vertical; }
 #splash.hide { opacity: 0; pointer-events: none; }
 
 /* ================= Governança: tema retrofuturista ================= */
-body.mod-gov {
+body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov {
   --g-teal: #14B8A6; --g-coral: #FF6B6B; --g-yellow: #FFD166; --g-navy: #1E293B; --g-green: #10B981;
   --bg: #F4F8F8; --line: #1E293B; --ink: #1E293B; --ink-soft: #55657a; --pink: #FF6B6B;
+}
+body.mod-gov, .desk-pane.mod-gov {
   background-color: #F4F8F8;
   background-image: linear-gradient(rgba(30,41,59,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(30,41,59,.045) 1px, transparent 1px);
   background-size: 22px 22px;
@@ -455,4 +457,31 @@ body.mod-gov {
 .r-site { font-size: .7rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* ================= Notebook: os dois módulos lado a lado ================= */
+@media (min-width: 1100px) and (hover: hover) {
+  body.desk { padding-bottom: 0; overflow: hidden; background: #e9ecef; }
+  #app.desk { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); height: 100vh; }
+  .desk-pane { height: 100vh; overflow-y: auto; display: flex; flex-direction: column; position: relative; background: var(--bg); }
+  .desk-pane.mod-come { --bg: #fbf8f2; border-left: 3px solid #1E293B; }
+  .desk-pane .top { margin: 0; flex: none; }
+  .desk-pane main { flex: 1 0 auto; width: 100%; box-sizing: border-box; max-width: 760px; padding-bottom: 24px; }
+  .desk-pane main:has(.week) { max-width: none; }
+  .desk-pane .week { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; }
+  .desk-pane .tabs { position: sticky; bottom: 0; flex: none; }
+  .desk-pane .tab { flex-direction: row; justify-content: center; gap: 8px; padding: 8px 4px; font-size: .74rem; }
+  .desk-pane .tab svg { width: 20px; height: 20px; }
+  .desk-mod { margin: -6px 0 6px; text-align: center; font-weight: 900; font-size: .74rem; letter-spacing: 1.4px; text-transform: uppercase; opacity: .7; }
+  .mod-gov .desk-mod { color: #fff; opacity: .9; }
+  .desk-pane .top h1 { font-size: 2.1rem; }
+  /* botão + flutuante: canto inferior direito, que já é a coluna do Comelança */
+  .desk-pane .fab { right: 34px; bottom: 84px; }
+  #toast { bottom: 90px; }
+  /* janelas abrem no meio da coluna de quem as abriu */
+  .sheet-wrap.deskw { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; }
+  .sheet-wrap.deskw .sheet { grid-row: 1; width: calc(100% - 48px); max-width: 620px; max-height: 86vh; border-bottom: 2px solid var(--line); border-radius: 24px; transform: translateY(24px); opacity: 0; transition: transform .2s ease-out, opacity .2s; padding-bottom: 16px; }
+  .sheet-wrap.deskw.open .sheet { transform: none; opacity: 1; }
+  .sheet-wrap.deskw.mod-gov .sheet { grid-column: 1; }
+  .sheet-wrap.deskw.mod-come .sheet { grid-column: 2; }
 }

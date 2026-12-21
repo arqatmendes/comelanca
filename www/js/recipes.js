@@ -32,8 +32,18 @@
         window.NativeHttp.get(id, url);
       });
     }
-    const viaProxy = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? fetch('/proxy?url=' + encodeURIComponent(url)) : Promise.reject(new Error('busca automática disponível só no app Android'));
-    return viaProxy.then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    let useApi = !local; try { if (local && localStorage.getItem('lembranca:api')) useApi = true; } catch (e) { /* ok */ }
+    if (!useApi) return fetch('/proxy?url=' + encodeURIComponent(url)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    // navegador e iPhone: o conector na nuvem busca a página (só nos três sites e só para a conta da família)
+    return (async () => {
+      const t = window.Sync && await window.Sync.idToken();
+      if (!t) throw new Error('Entre na conta da família (Comelança → Cadastro) para buscar receitas por aqui.');
+      const r = await fetch((window.LEMBRANCA_API || '') + '/recipes/fetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: t, url }) });
+      if (r.status === 401) throw new Error('Esta conta não tem acesso aos dados da família.');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })();
   }
 
   // ---------- Leitura dos resultados ----------
@@ -170,7 +180,7 @@
               <div class="r-actions"><a class="btn small" target="_blank" href="${esc(r.url)}">Ver receita</a>
               ${r.known ? '<span class="tag">já cadastrado</span>' : `<button class="btn small btn-pink" data-add="${i}">+ Pratos</button>`}</div></div>
           </article>`).join('')}</div>` : `<p class="muted center">Nenhuma receita encontrada nos sites.</p>`}
-        ${errs.length || !list.length ? `<section class="card-plain"><h3>Abrir a busca direto no site</h3><p class="muted">${errs.length ? 'Não consegui ler ' + errs.map(s => s.name).join(', ') + ' agora. ' : ''}Você pode abrir a mesma busca no navegador:</p>
+        ${errs.length || !list.length ? `<section class="card-plain"><h3>Abrir a busca direto no site</h3>${errs.length && /conta/.test(st.errors[errs[0].key] || '') ? `<p class="warnbox">☁️ ${esc(st.errors[errs[0].key])}</p>` : ''}<p class="muted">${errs.length ? 'Não consegui ler ' + errs.map(s => s.name).join(', ') + ' agora. ' : ''}Você pode abrir a mesma busca no navegador:</p>
           <div class="stack">${SITES.filter(s => st.sites.has(s.key)).map(s => `<a class="btn" target="_blank" href="${esc(s.search(q))}">${s.name} ↗</a>`).join('')}</div></section>` : ''}
         ${(st.lastList = list, '')}`;
     }

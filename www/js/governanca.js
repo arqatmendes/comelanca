@@ -162,7 +162,7 @@
   const badge = who => `<span class="g-badge b-${who}">${who === 'ele' ? 'Ele ♂' : who === 'ela' ? 'Ela ♀' : 'Ambos'}</span>`;
   const e = s => A.esc(s);
 
-  function go(view) { st.view = view; A.render(); window.scrollTo(0, 0); }
+  function go(view) { st.view = view; A.render(); window.scrollTo(0, 0); const pg = document.getElementById('paneGov'); if (pg) pg.scrollTop = 0; }
 
   function render(main) {
     ({ tarefas: renderTasks, feitas: renderDone, gestao: renderManage })[st.view](main);

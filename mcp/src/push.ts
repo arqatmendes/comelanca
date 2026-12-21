@@ -66,13 +66,13 @@ async function sendPush(env: Env, v: Vapid, key: string, s: Sub, msg: { title: s
 
 // ---------- rotas /push/* (chamadas pelo app) ----------
 const ALLOWED = /^(https:\/\/arqatmendes\.github\.io|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/;
-function cors(req: Request, res: Response) {
+export function cors(req: Request, res: Response) {
   const o = req.headers.get('Origin') || '';
   if (ALLOWED.test(o)) { res.headers.set('Access-Control-Allow-Origin', o); res.headers.set('Vary', 'Origin'); }
   res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS'); res.headers.set('Access-Control-Allow-Headers', 'Content-Type');
   return res;
 }
-async function uidFromToken(env: Env, idToken: string): Promise<string | null> {
+export async function uidFromToken(env: Env, idToken: string): Promise<string | null> {
   const base = env.AUTH_URL || 'https://identitytoolkit.googleapis.com';
   const r = await fetch(`${base}/v1/accounts:lookup?key=${encodeURIComponent(env.FIREBASE_API_KEY)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
   if (!r.ok) return null;

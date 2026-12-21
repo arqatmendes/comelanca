@@ -5,6 +5,7 @@ import { OAuthProvider, type AuthRequest } from '@cloudflare/workers-oauth-provi
 import { snapshotAll, type Env } from './store';
 import { today } from './tools';
 import { handlePush, sendDailyDigests } from './push';
+import { handleRecipes } from './recipes';
 import { TOOLS, callTool } from './tools';
 
 const SERVER = { name: 'lembranca', title: 'Lembrança (Comelança + Governança)', version: '1.0.0' };
@@ -179,7 +180,9 @@ function providerFor(origin: string): OAuthProvider<Env> {
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (new URL(request.url).pathname.startsWith('/push/')) return handlePush(request, env);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/push/')) return handlePush(request, env);
+    if (path === '/recipes/fetch') return handleRecipes(request, env);
     return providerFor(new URL(request.url).origin).fetch(request, env, ctx);
   },
   // De hora em hora: lembretes diários de quem escolheu esta hora; às 3h, cópia de segurança (guardada por 30 dias)
