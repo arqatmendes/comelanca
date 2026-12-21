@@ -1,0 +1,8 @@
+{
+  "name": "lembranca-firebase-bundle",
+  "private": true,
+  "description": "Empacota o SDK do Firebase em www/vendor/firebase.js (node build.mjs)",
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "esbuild": "0.24.2", "firebase": "11.1.0" }
+}

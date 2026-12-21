@@ -110,7 +110,11 @@
     eatIdx = null;
     if (migrated) save();
   }
-  function save() { eatIdx = null; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Não foi possível salvar'); } }
+  function save() {
+    eatIdx = null;
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Não foi possível salvar'); }
+    if (window.Sync) window.Sync.changed();
+  }
   const dish = id => db.dishes.find(d => d.id === id);
   const kid = id => db.children.find(c => c.id === id);
   const cell = (date, slot) => (db.plan[date] && db.plan[date][slot]) || null;
@@ -271,10 +275,12 @@
     if (!TABS.some(t => t.key === state.view)) state.view = 'agenda';
     const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', receitas: 'Receitas', cadastro: 'Cadastro' };
     app.innerHTML = `
-      <header class="top"><h1 class="title-outline">${titles[state.view]}</h1></header>
+      <header class="top"><h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
       <main id="main" class="view-${state.view}"></main>
       <nav class="tabs">${TABS.map(t => `<button class="tab ${state.view === t.key ? 'on' : ''}" data-tab="${t.key}">${svgI(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
     $$('.tab', app).forEach(b => b.onclick = () => go(b.dataset.tab));
+    $('#syncDot', app).onclick = () => go('cadastro');
+    updateSyncDot();
     ({ agenda: renderAgenda, pratos: renderDishes, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
   }
 
@@ -813,6 +819,7 @@
     const schoolDays = Object.keys(db.school);
     const sd = schoolDays.filter(d => !db.school[d].holiday).sort();
     m.innerHTML = `
+      ${syncSectionHTML()}
       <section class="cad">
         <h2 class="cad-h">👶 Filhos</h2>
         <div class="kids">${db.children.map(k => `
@@ -855,6 +862,7 @@
       </section>`;
     $$('.kid', m).forEach(b => b.onclick = () => editKid(b.dataset.id));
     $('#addK').onclick = () => editKid(null);
+    bindSyncSection(m);
     $('#addD1').onclick = () => editDish(null);
     bindExcelButtons(m);
     $('#cadPdf').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) importSchoolPDF(f); };
@@ -931,6 +939,7 @@
     const s = current; current = null;
     if (instant) s.wrap.remove(); else { s.wrap.classList.remove('open'); setTimeout(() => s.wrap.remove(), 250); }
     if (s.onClose) s.onClose();
+    if (renderPending) { renderPending = false; setTimeout(render, instant ? 0 : 260); }
     return true;
   }
   let tt;
@@ -1159,6 +1168,87 @@
     lastToday = t; if (!current) render();
   });
 
+  // ---------- Sincronização entre aparelhos ----------
+  let renderPending = false;
+  const SYNC_LABEL = { off: 'Não sincronizado', unavailable: 'Indisponível', connecting: 'Conectando…', syncing: 'Enviando…', synced: 'Sincronizado', offline: 'Sem internet — salva no aparelho', error: 'Erro' };
+  const SYNC_ICON = { off: '☁️', unavailable: '☁️', connecting: '⏳', syncing: '🔄', synced: '✅', offline: '📴', error: '⚠️' };
+  function syncState() { return (window.Sync && window.Sync.state) || { status: 'unavailable' }; }
+  function updateSyncDot() {
+    const b = $('#syncDot'); if (!b) return; const st = syncState();
+    b.textContent = SYNC_ICON[st.status] || '☁️';
+    b.title = SYNC_LABEL[st.status] || '';
+    b.className = 'sync-dot st-' + st.status;
+  }
+  function syncSectionHTML() {
+    const st = syncState();
+    if (st.status === 'unavailable') return '';
+    if (!st.user) return `<section class="cad sync-cad">
+        <h2 class="cad-h">☁️ Sincronização</h2>
+        <p class="muted">Entre com a sua conta para manter este aparelho igual ao do outro celular. Os dados continuam funcionando sem internet.</p>
+        <form id="syncForm" class="sync-form" autocomplete="on">
+          <label class="field"><span>E-mail</span><input id="sEmail" type="email" autocomplete="username" inputmode="email" required></label>
+          <label class="field"><span>Senha</span><input id="sPass" type="password" autocomplete="current-password" required></label>
+          <button class="btn btn-pink wide" id="sGo" type="submit">Entrar e sincronizar</button>
+          <button class="btn wide" id="sReset" type="button">Esqueci a senha</button>
+        </form></section>`;
+    return `<section class="cad sync-cad">
+        <h2 class="cad-h">☁️ Sincronização</h2>
+        <p><b>${SYNC_ICON[st.status] || ''} ${esc(SYNC_LABEL[st.status] || '')}</b></p>
+        <p class="muted">Conectado como <b>${esc(st.user.email || '')}</b>. As mudanças aparecem no outro celular em poucos segundos.</p>
+        ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ''}
+        <button class="btn wide" id="sOut">Sair desta conta</button></section>`;
+  }
+  function bindSyncSection(m) {
+    const f = $('#syncForm', m);
+    if (f) f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = $('#sGo', m); btn.disabled = true; btn.textContent = 'Entrando…';
+      try { await window.Sync.signIn($('#sEmail', m).value, $('#sPass', m).value); toast('Conectado ☁️'); }
+      catch (err) { toast(err.message); btn.disabled = false; btn.textContent = 'Entrar e sincronizar'; }
+    };
+    const r = $('#sReset', m);
+    if (r) r.onclick = async () => {
+      const em = $('#sEmail', m).value.trim(); if (!em) return toast('Digite o seu e-mail acima');
+      try { await window.Sync.resetPassword(em); toast('Enviamos um e-mail para redefinir a senha'); } catch (err) { toast(err.message); }
+    };
+    const o = $('#sOut', m);
+    if (o) o.onclick = async () => {
+      if (!confirm('Sair desta conta? Os dados continuam neste aparelho, mas param de sincronizar.')) return;
+      await window.Sync.signOut(); toast('Você saiu da conta'); render();
+    };
+  }
+  // Dados novos vindos do outro aparelho
+  function applyRemoteDb(next) {
+    try {
+      db = normalize(Object.assign({}, next, { meta: db.meta }));
+      eatIdx = null;
+      try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
+      if (current) renderPending = true; else render();
+    } catch (e) { console.error(e); }
+  }
+  // Primeiro login num aparelho que já tinha dados diferentes da nuvem
+  function askFirstSync(info, done) {
+    const fmt = c => `${c.kids} criança(s), ${c.dishes} prato(s), ${c.days} dia(s) de cardápio`;
+    const sh = openSheet('Sincronizar dados', `
+      <p>Este aparelho e a nuvem têm dados diferentes. Qual deve valer?</p>
+      <div class="card-plain"><b>☁️ Nuvem</b><br><span class="muted">${fmt(info.cloud)}</span></div>
+      <div class="card-plain"><b>📱 Este aparelho</b><br><span class="muted">${fmt(info.local)}</span></div>
+      <p class="muted">A versão que não for escolhida fica guardada neste aparelho para desfazer (Cadastro → Importar backup → Desfazer).</p>
+      <div class="stack">
+        <button class="btn btn-pink" id="fsCloud">Usar os dados da nuvem</button>
+        <button class="btn" id="fsLocal">Enviar os deste aparelho (substitui a nuvem)</button>
+      </div>`);
+    let chosen = false;
+    const pick = c => {
+      chosen = true;
+      try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
+      closeSheet(); done(c);
+    };
+    $('#fsCloud', sh.body).onclick = () => pick('cloud');
+    $('#fsLocal', sh.body).onclick = () => { if (confirm('Substituir os dados da nuvem pelos deste aparelho? O outro celular também vai receber esta versão.')) pick('local'); };
+    sh.onClose = () => { if (!chosen) setTimeout(() => askFirstSync(info, done), 300); }; // a escolha é obrigatória
+  }
+
   // API exposta à aba de receitas
   const API = {
     get db() { return db; }, save, toast, openSheet, closeSheet, editDish, esc, norm, activeKids, SLOTS, safeUrl, textAllergyHits,
@@ -1168,6 +1258,10 @@
   // ---------- Início ----------
   load();
   render();
+  if (window.Sync) {
+    window.Sync.onChange(() => { updateSyncDot(); if (state.view === 'cadastro' && !current && !(document.activeElement && /^(sEmail|sPass)$/.test(document.activeElement.id))) render(); });
+    window.Sync.attach({ getDb: () => db, applyRemote: applyRemoteDb, toast, askFirstSync });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); } }, 1300);
 })();
