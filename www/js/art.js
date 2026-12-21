@@ -164,5 +164,36 @@
   </svg>`;
 
   art.wordmark = `<div class="wordmark"><span>C</span><span class="wm-o"><svg viewBox="-20 -20 40 40"><circle r="15" fill="#f6cdb6"/><circle r="15" fill="none" stroke="currentColor" stroke-width="5.5"/><g fill="none" stroke="#3d3d3d" stroke-width="2" stroke-linecap="round"><path d="M-8 -3 q3 -4 6 0"/><path d="M2 -3 q3 -4 6 0"/><path d="M-7 4 q7 7 14 0"/></g></svg></span><span>MELANÇA</span></div>`;
+
+  // Frutas e legumes do tornado do Comelança (viewBox 48x48, mesmo traço com sombra pastel deslocada)
+  const P = (d, fill) => `<path d="${d}" fill="${fill}" transform="translate(2 2)"/><path d="${d}" fill="none" ${S}/>`;
+  const mini = (x, y) => `<g fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"><path d="M${x - 4} ${y} q1.5 -2 3 0"/><path d="M${x + 1} ${y} q1.5 -2 3 0"/><path d="M${x - 2} ${y + 4} q2 2 4 0"/></g>`;
+  const LEAF = '#9cc58f';
+  const produce = {
+    maca: `${P('M24 15 q-6 -4 -12 0 q-6 6 -2 17 q4 10 10 8 q2 -1 4 -1 q2 0 4 1 q6 2 10 -8 q4 -11 -2 -17 q-6 -4 -12 0z', '#ee6b62')}
+      <path d="M24 15 q0 -5 3 -8" fill="none" ${S}/><path d="M26 10 q6 -6 11 -2 q-5 6 -11 2z" fill="${LEAF}" ${S}/>${mini(24, 26)}`,
+    laranja: `${P('M24 12 a14 14 0 1 0 0.01 0z', '#f6a04d')}<path d="M24 12 q3 -5 8 -5 q-2 5 -8 5z" fill="${LEAF}" ${S}/>
+      <g fill="${INK}" opacity=".35"><circle cx="17" cy="22" r="1"/><circle cx="31" cy="32" r="1"/><circle cx="20" cy="34" r="1"/></g>${mini(24, 26)}`,
+    banana: `${P('M9 13 q1 22 27 25 q5 0 5 -3 q-21 -4 -25 -22 q-3 -4 -7 0z', '#f7d25c')}<path d="M9 13 l-1 -4 l3 -1 l1 4" fill="#c9a24a" ${S}/><path d="M18 22 q5 9 13 12" fill="none" ${S} stroke-width="1.5"/>`,
+    cenoura: `${P('M17 17 h14 q2 0 1 3 l-6 23 q-1 2 -2 0 l-6 -23 q-1 -3 1 -3z', '#f6a04d')}
+      <g fill="none" ${S}><path d="M24 17 q-5 -7 -9 -9"/><path d="M24 17 q0 -8 1 -12"/><path d="M24 17 q4 -7 9 -8"/></g>
+      <g fill="none" stroke="${INK}" stroke-width="1.5" stroke-linecap="round"><path d="M20 24 h4"/><path d="M24 30 h4"/><path d="M22 36 h3"/></g>`,
+    brocolis: `${P('M20 28 h8 l2 14 h-12z', '#cfe7b5')}${P('M11 24 a8 8 0 0 1 9 -9 a9 9 0 0 1 9 -3 a9 9 0 0 1 8 11 a7 7 0 0 1 -6 8 h-14 a7 7 0 0 1 -6 -7z', '#7fbf6a')}
+      <g fill="${INK}" opacity=".3"><circle cx="18" cy="22" r="1.2"/><circle cx="27" cy="18" r="1.2"/><circle cx="31" cy="25" r="1.2"/></g>`,
+    morango: `${P('M24 42 q-14 -8 -14 -20 q0 -6 14 -6 q14 0 14 6 q0 12 -14 20z', '#ee6b62')}
+      <path d="M14 17 l5 2 l2 -5 l3 4 l3 -4 l2 5 l5 -2 l-3 5 h-14z" fill="${LEAF}" ${S}/>
+      <g fill="#fde2b0" stroke="${INK}" stroke-width=".8"><ellipse cx="18" cy="27" rx="1" ry="1.5"/><ellipse cx="25" cy="25" rx="1" ry="1.5"/><ellipse cx="31" cy="28" rx="1" ry="1.5"/><ellipse cx="21" cy="33" rx="1" ry="1.5"/><ellipse cx="28" cy="34" rx="1" ry="1.5"/></g>`,
+    pera: `${P('M24 9 q4 0 4 8 q0 4 6 10 q6 8 0 14 q-10 6 -20 0 q-6 -6 0 -14 q6 -6 6 -10 q0 -8 4 -8z', '#c9dd7a')}
+      <path d="M24 9 q1 -4 4 -5" fill="none" ${S}/>${mini(24, 31)}`,
+    tomate: `${P('M24 15 q15 0 15 13 q0 13 -15 13 q-15 0 -15 -13 q0 -13 15 -13z', '#ee6b62')}
+      <path d="M24 17 l-6 -3 l4 -1 l2 -4 l2 4 l4 1z" fill="${LEAF}" ${S}/><path d="M14 24 q1 -4 4 -5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/>`,
+    uva: `${[[18, 18], [30, 18], [24, 24], [12, 24], [36, 24], [18, 30], [30, 30], [24, 36]].map(([x, y]) => `<circle cx="${x + 2}" cy="${y + 2}" r="6" fill="#b39ddb"/>`).join('')}
+      ${[[18, 18], [30, 18], [24, 24], [12, 24], [36, 24], [18, 30], [30, 30], [24, 36]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="none" ${S} stroke-width="2"/>`).join('')}
+      <path d="M24 12 v-5" fill="none" ${S}/><path d="M25 9 q6 -5 10 -1 q-5 4 -10 1z" fill="${LEAF}" ${S}/>`,
+    milho: `${P('M24 6 q8 0 8 16 q0 16 -8 20 q-8 -4 -8 -20 q0 -16 8 -16z', '#f7d25c')}
+      <g fill="none" stroke="${INK}" stroke-width="1.2" opacity=".55"><path d="M17 16 h14"/><path d="M16 22 h16"/><path d="M16 28 h16"/><path d="M18 34 h12"/><path d="M24 8 v32"/></g>
+      ${P('M24 44 q-12 -4 -12 -20 q6 6 8 14z', LEAF)}${P('M24 44 q12 -4 12 -20 q-6 6 -8 14z', LEAF)}`
+  };
+  art.produce = Object.values(produce).map(g => `<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">${g}</svg>`);
   window.ART = art;
 })();

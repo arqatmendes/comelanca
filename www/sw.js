@@ -1,7 +1,7 @@
 // Comelança offline: mostra a versão guardada na hora e atualiza em segundo plano
 // A versão é carimbada na publicação (pages.yml) com um resumo do conteúdo; "dev" só em testes locais
 const CACHE = 'lembranca-dev';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/rules.js', 'js/art.js', 'js/data.js', 'js/allergy.js', 'js/recipes.js', 'js/school.js', 'js/config.js', 'js/sync.js', 'js/remind.js', 'js/governanca.js', 'vendor/firebase.js', 'js/app.js', 'js/pwa.js',
+const FILES = ['./', 'index.html', 'css/app.css', 'js/rules.js', 'js/art.js', 'js/tornado.js', 'js/data.js', 'js/allergy.js', 'js/recipes.js', 'js/school.js', 'js/config.js', 'js/sync.js', 'js/remind.js', 'js/governanca.js', 'vendor/firebase.js', 'js/app.js', 'js/pwa.js',
   'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/lembranca.svg', 'icons/apple-touch-icon.png'];
 // pdf.js, a planilha e o modelo ficam de fora: são guardados na primeira vez que forem usados
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });

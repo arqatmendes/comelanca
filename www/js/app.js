@@ -311,7 +311,10 @@
     const d = dir || (mod === 'come' ? 'left' : 'right');
     state.module = mod; window.scrollTo(0, 0); render();
     app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
+    if (mod === 'come') foodTornado();
   }
+  // Tornado de frutas e legumes: abertura do Comelança e ao cadastrar refeição ou prato novo
+  const foodTornado = (ms) => window.Tornado ? window.Tornado.play({ kind: 'food', duration: ms || 1300 }) : Promise.resolve();
   // Notebook (tela larga): Governança e Comelança lado a lado, cada um com suas abas e rolagem
   const deskMQ = window.matchMedia ? window.matchMedia('(min-width: 1100px) and (hover: hover)') : null;
   const isDesk = () => !!(deskMQ && deskMQ.matches && window.Gov);
@@ -474,7 +477,11 @@
         sel = suggestCell(date, slotKey, { usedWeek, usedDay }); draw();
       };
       $('#clrOne').onclick = () => { sel = []; draw(); };
-      $('#okOne').onclick = () => { setCell(date, slotKey, { items: sel, locked }); save(); closeSheet(); render(); };
+      $('#okOne').onclick = () => {
+        const before = ((cell(date, slotKey) || {}).items || []).slice().sort().join('|');
+        setCell(date, slotKey, { items: sel, locked }); save(); closeSheet(); render();
+        if (sel.length && sel.slice().sort().join('|') !== before) foodTornado();
+      };
     };
     const choice = (d, since) => {
       const on = sel.includes(d.id); const al = allergyHits(d, kids);
@@ -871,7 +878,8 @@
       if (!d.slots.length) return toast('Marque pelo menos uma refeição');
       const di = db.dishes.findIndex(x => x.id === d.id);
       if (isNew || di < 0) db.dishes.push(d); else db.dishes[di] = d;
-      save(); closeSheet(); render(); toast(isNew ? 'Prato adicionado' : 'Prato salvo');
+      save(); closeSheet(); render();
+      if (isNew) foodTornado().then(() => toast('Prato adicionado')); else toast('Prato salvo');
     };
     const del = $('#fDel', sh.body);
     if (del) del.onclick = async () => {
@@ -1498,17 +1506,20 @@
     window.Sync.attach({
       getDb: () => db, applyRemote: applyRemoteDb, toast, askFirstSync,
       // espera para aplicar mudanças remotas: janela aberta, animação, ou alguém digitando num campo
-      busy: () => !!current || !!document.querySelector('.ask-wrap') || !!(window.Gov && window.Gov.busy) ||
+      busy: () => !!current || !!document.querySelector('.ask-wrap') || !!(window.Gov && window.Gov.busy) || !!(window.Tornado && window.Tornado.active) ||
         (() => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest('#app') && a.value && !document.hidden); })(),
       savePrev: cloud => { try { localStorage.setItem(PREV_KEY, JSON.stringify(normalize(cloud))); } catch (e) { /* ok */ } }
     });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  // Abertura: tornado de cards e depois a pilha de tarefas
+  // Abertura: tornado de papéis (Governança) ou de frutas e legumes (se o app foi fechado no Comelança)
   (function opening() {
     const sp = $('#splash');
+    const food = state.module === 'come' || !window.Gov;
+    if (sp && food) sp.style.background = '#fbf8f2';
     const done = () => { if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 400); } };
-    if (window.Gov) window.Gov.tornado({ splash: true, duration: 1800 }).then(() => {}); else setTimeout(done, 900);
-    if (window.Gov) setTimeout(done, 120); // o tornado cobre a tela; o fundo da abertura pode sair
+    if (!window.Tornado) return setTimeout(done, 900);
+    window.Tornado.play({ splash: true, duration: 1800, kind: food ? 'food' : 'paper' });
+    setTimeout(done, 120); // o tornado cobre a tela; o fundo da abertura pode sair
   })();
 })();
