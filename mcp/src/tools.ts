@@ -89,6 +89,10 @@ function ageOf(birth: string | null, td: string, age: any): string {
 }
 // ---------- listas de compras (coleção "lists": documentos kind=list e kind=item) ----------
 const MARKET_ID = 'Lmercado';
+// lista só se vincula a tarefa da categoria Compras (como no app)
+const isShopTask = (t: Doc | undefined | null) => !!t && t.cat === 'compras';
+const linkedLists = (data: Data, t: Doc) => isShopTask(t) ? listDocs(data).filter(l => l.taskId === t.id) : [];
+const NOT_SHOP = (t: Doc) => `“${t.title}” não é uma tarefa de compras. Listas só podem ser vinculadas a tarefas da categoria compras (mude a categoria com editar_tarefa ou crie uma tarefa de compras).`;
 const listDocs = (data: Data) => sortByO(data.lists).filter(x => x.kind === 'list');
 const itemDocs = (data: Data, listId?: string) => sortByO(data.lists).filter(x => x.kind === 'item' && (!listId || x.list === listId));
 const pendingItems = (data: Data, listId: string) => itemDocs(data, listId).filter(x => !x.done);
@@ -180,7 +184,7 @@ export const TOOL_DEFS: ToolDef[] = [
     description: 'Desfaz a conclusão mais recente de uma tarefa (ou uma conclusão pelo id), restaurando a data, a urgência e os itens de compras.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título da tarefa (desfaz a última conclusão dela)' }, conclusao_id: { type: 'string' } }) },
   { name: 'criar_tarefa', title: 'Criar tarefa', annotations: W, cols: ['tasks', 'config', 'shop', 'lists'],
-    description: 'Cria uma tarefa no Governança (única ou recorrente). Com "lista", já vincula uma lista de compras à tarefa.',
+    description: 'Cria uma tarefa no Governança (única ou recorrente). Com "lista", já vincula uma lista de compras à tarefa (que fica na categoria compras).',
     inputSchema: S({ titulo: { type: 'string' }, ...taskFields, lista: { type: 'string', description: 'Nome ou id de uma lista de compras para vincular a esta tarefa' } }, ['titulo']) },
   { name: 'editar_tarefa', title: 'Editar tarefa', annotations: WD, cols: ['tasks', 'config', 'plan', 'dishes', 'school', 'kids', 'shop', 'lists'],
     description: 'Altera uma tarefa existente: título, responsável, repetição, próxima data, urgência, refeição ligada, pausar ou excluir.',
@@ -211,7 +215,7 @@ export const TOOL_DEFS: ToolDef[] = [
     description: 'Cria uma lista de compras no Governança (de qualquer tipo de item), opcionalmente com itens e já vinculada a uma tarefa.',
     inputSchema: S({ nome: { type: 'string' }, icone: { type: 'string', description: 'Um emoji (padrão 🛒)' }, itens: { type: 'array', items: { type: 'string' } }, tarefa: { type: 'string', description: 'Id ou título de uma tarefa para vincular' } }, ['nome']) },
   { name: 'vincular_lista', title: 'Vincular lista a uma tarefa', annotations: W, cols: ['shop', 'lists', 'tasks'],
-    description: 'Vincula uma lista de compras a uma tarefa (a lista aparece no card da tarefa e, ao concluí-la, os itens são marcados como comprados), ou desvincula.',
+    description: 'Vincula uma lista de compras a uma tarefa da categoria compras (a lista aparece no card da tarefa e, ao concluí-la, os itens são marcados como comprados), ou desvincula.',
     inputSchema: S({ lista: { type: 'string', description: 'Nome ou id da lista (ex.: Mercado, Farmácia). Pode omitir se só houver uma.' }, tarefa: { type: 'string', description: 'Id ou título da tarefa' }, desvincular: { type: 'boolean' } }, ['lista']) },
   { name: 'adicionar_compras', title: 'Adicionar itens a uma lista de compras', annotations: W, cols: ['shop', 'lists', 'tasks'],
     description: 'Adiciona itens a uma lista de compras (itens repetidos não duplicam). Se a lista indicada não existir, ela é criada.',
@@ -261,7 +265,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
   const taskView = (t: Doc) => ({
     id: t.id, titulo: t.title, nivel: LEVEL_LABEL[R.level(t, td) || ''] || null, prazo: t.due || null, quando: R.dueLabel(t, td), repeticao: R.repeatLabel(R.normRepeat(t.repeat, td)),
     responsavel: whoName(data, t.who || 'ambos'), ...(t.meal ? { refeicao: `${SLOTS[t.meal]}: ${mealText(data, td, t.meal)}` } : {}),
-    ...(listDocs(data).some(l => l.taskId === t.id) ? { listas_de_compras: Object.fromEntries(listDocs(data).filter(l => l.taskId === t.id).map(l => [l.name, pendingItems(data, l.id).map(itemText)])) } : {}),
+    ...(linkedLists(data, t).length ? { listas_de_compras: Object.fromEntries(linkedLists(data, t).map(l => [l.name, pendingItems(data, l.id).map(itemText)])) } : {}),
     ...(t.notes ? { observacoes: t.notes } : {})
   });
   const lv = (t: Doc) => R.level(t, td) || '';
@@ -306,7 +310,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const rec: Doc = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon || '✅', cat: t.cat || 'outros', by: who, at: new Date().toISOString(), date: td, prevDue: t.due || null, prevActive: t.active !== false, prevUrgent: t.urgent === true };
       if (rep.type === 'none') { t.active = false; t.urgent = false; } else { t.due = R.dueAfterDone(rep, t.due, td); t.urgent = false; }
       const bought: string[] = [];
-      for (const l of listDocs(data).filter(l => l.taskId === t.id)) for (const x of pendingItems(data, l.id)) { bought.push(x.id); w.push({ col: 'lists', id: x.id, data: { ...x, done: true, doneAt: td } }); }
+      for (const l of linkedLists(data, t)) for (const x of pendingItems(data, l.id)) { bought.push(x.id); w.push({ col: 'lists', id: x.id, data: { ...x, done: true, doneAt: td } }); }
       if (bought.length) rec.shopIds = bought;
       w.push({ col: 'done', id: rec.id, data: rec }, { col: 'tasks', id: t.id, data: t });
       await save();
@@ -340,7 +344,8 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const rep = readRepeat(a.repeticao, td); if (typeof rep === 'string') return fail(rep);
       const who = a.responsavel ? resolveWho(data, a.responsavel) : 'ambos'; if (!who) return fail(`Responsável inválido. Use ${P.ele}, ${P.ela} ou ambos.`);
       if (a.prazo && !R.isDate(a.prazo)) return fail('prazo deve ser uma data válida AAAA-MM-DD');
-      const cat = CATS[a.categoria] ? a.categoria : (a.refeicao ? 'cozinha' : 'outros');
+      if (a.lista && a.categoria && a.categoria !== 'compras') return fail('Uma tarefa com lista de compras precisa ser da categoria compras.');
+      const cat = a.lista ? 'compras' : CATS[a.categoria] ? a.categoria : (a.refeicao ? 'cozinha' : 'outros');
       const t: Doc = { id: uid('t'), title, icon: R.clip(a.icone, 4) || CATS[cat], cat, who, repeat: rep, due: a.prazo || (rep.type === 'none' ? td : R.firstDue(rep, td)), active: true, urgent: a.urgente === true,
         meal: SLOTS[a.refeicao] ? a.refeicao : null, notes: String(a.observacoes || '').slice(0, 300), created: td, source: 'claude', _o: maxO(data.tasks) };
       let linked = '';
@@ -367,8 +372,10 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       if (a.refeicao !== undefined) t.meal = SLOTS[a.refeicao] ? a.refeicao : null;
       if (a.observacoes !== undefined) t.notes = String(a.observacoes).slice(0, 300);
       if (a.pausada !== undefined) { const was = t.active !== false; t.active = !a.pausada; if (!was && t.active && R.normRepeat(t.repeat, td).type !== 'none' && (!t.due || t.due < td)) t.due = td; }
+      const freed = t.cat === 'compras' ? [] : listDocs(data).filter(l => l.taskId === t.id);
+      for (const l of freed) { const nl = { ...l, taskId: '' }; data.lists.set(l.id, nl); w.push({ col: 'lists', id: l.id, data: nl }); }
       w.push({ col: 'tasks', id: t.id, data: t }); await save();
-      return ok({ ok: true, mensagem: `Tarefa “${t.title}” atualizada.`, tarefa: taskView(t) });
+      return ok({ ok: true, mensagem: `Tarefa “${t.title}” atualizada.${freed.length ? ` Como não é mais de compras, ${freed.map(l => `“${l.name}”`).join(', ')} foi desvinculada.` : ''}`, tarefa: taskView(t) });
     }
     case 'ver_concluidas': {
       const p = a.periodo || 'dia'; const ws = R.weekStart(td);
@@ -433,7 +440,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const view = (l: Doc) => {
         const t = l.taskId ? data.tasks.get(l.taskId) : null; const items = itemDocs(data, l.id);
         return { id: l.id, lista: `${l.icon || '🛒'} ${l.name}`, a_comprar: items.filter(x => !x.done).map(itemText), comprados: items.filter(x => x.done).map(x => x.name),
-          tarefa_vinculada: t && t.active !== false ? { id: l.taskId, titulo: t.title, prazo: t.due || null, quando: R.dueLabel(t, td) } : null };
+          tarefa_vinculada: t && t.active !== false && isShopTask(t) ? { id: l.taskId, titulo: t.title, prazo: t.due || null, quando: R.dueLabel(t, td) } : null };
       };
       if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); return ok(view(r.list!)); }
       const lists = listDocs(data);
@@ -443,7 +450,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const nome = String(a.nome || '').trim(); if (!nome) return fail('Informe o nome da lista.');
       if (listDocs(data).some(l => norm(l.name) === norm(nome))) return fail(`Já existe uma lista “${nome}”. Use adicionar_compras.`);
       let t: Doc | undefined;
-      if (a.tarefa) { const r = findTask(data, a.tarefa, true); if (r.error) return fail(r.error); t = r.task; }
+      if (a.tarefa) { const r = findTask(data, a.tarefa, true); if (r.error) return fail(r.error); t = r.task; if (!isShopTask(t)) return fail(NOT_SHOP(t!)); }
       const L = newList(data, w, nome, a.icone || '🛒', td);
       if (t) { L.taskId = t.id; }
       const { added } = addItems(data, w, L, a.itens || [], td);
@@ -456,6 +463,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       if (a.desvincular) { L.taskId = ''; w.push({ col: 'lists', id: L.id, data: L }); await save(); return ok({ ok: true, mensagem: `Lista “${L.name}” desvinculada.` }); }
       if (!a.tarefa) return fail('Informe a tarefa (ou desvincular: true).');
       const rt = findTask(data, a.tarefa, true); if (rt.error) return fail(rt.error);
+      if (!isShopTask(rt.task)) return fail(NOT_SHOP(rt.task!));
       L.taskId = rt.task!.id; w.push({ col: 'lists', id: L.id, data: L }); await save();
       return ok({ ok: true, mensagem: `Lista “${L.name}” vinculada a “${rt.task!.title}” (${R.dueLabel(rt.task!, td)}).` });
     }

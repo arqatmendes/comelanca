@@ -357,14 +357,16 @@
   const listById = id => (G().lists || []).find(l => l.id === id);
   const itemsOf = listId => (G().items || []).filter(x => x.list === listId);
   const pendingOf = listId => itemsOf(listId).filter(x => !x.done);
-  const listsOf = taskId => (G().lists || []).filter(l => l.taskId && l.taskId === taskId);
+  // Lista só se vincula a tarefa da categoria Compras (vínculos antigos com outras categorias são ignorados)
+  const isShopTask = t => !!t && t.cat === 'compras';
+  const listsOf = taskId => isShopTask(byId(taskId)) ? (G().lists || []).filter(l => l.taskId && l.taskId === taskId) : [];
   const preview = items => items.slice(0, 4).map(x => x.name).join(', ') + (items.length > 4 ? '…' : '');
   const nItens = n => `${n} ${n === 1 ? 'item' : 'itens'}`;
   const dueFull = (t, td) => { const l = dueLabel(t, td); return t.due && (l === 'hoje' || l === 'amanhã' || l.startsWith('atrasada')) ? `${l} (${fmtShort(t.due)})` : l; };
   function linkedTaskHTML(l, td) {
     const t = l.taskId ? byId(l.taskId) : null;
-    if (t && t.active) return `<button class="g-link" data-task="${e(t.id)}"><span class="g-pill p-${level(t, td)}">📅 ${e(dueFull(t, td))}</span><span class="g-link-t">${e(t.icon)} ${e(t.title)}</span><b>›</b></button>`;
-    return `${t ? `<p class="muted g-link-old">✔ “${e(t.title)}” já foi concluída.</p>` : ''}<button class="btn g-link-btn" data-link="${e(l.id)}">🔗 Vincular a uma tarefa</button>`;
+    if (t && t.active && isShopTask(t)) return `<button class="g-link" data-task="${e(t.id)}"><span class="g-pill p-${level(t, td)}">📅 ${e(dueFull(t, td))}</span><span class="g-link-t">${e(t.icon)} ${e(t.title)}</span><b>›</b></button>`;
+    return `${t && !isShopTask(t) ? `<p class="muted g-link-old">“${e(t.title)}” não é uma tarefa de compras.</p>` : t ? `<p class="muted g-link-old">✔ “${e(t.title)}” já foi concluída.</p>` : ''}<button class="btn g-link-btn" data-link="${e(l.id)}">🔗 Vincular a uma tarefa</button>`;
   }
   function renderShop(m) {
     const l = st.list && listById(st.list);
@@ -421,7 +423,7 @@
       <button class="g-back" id="lBack">‹ Todas as listas</button>
       <div class="g-lhead"><span class="g-ico">${e(l.icon)}</span><h2>${e(l.name)}</h2><button class="g-edit" id="lEdit" aria-label="Renomear lista">✎</button></div>
       <section class="g-box g-linkbox"><h3>🔗 Tarefa vinculada</h3>${linkedTaskHTML(l, td)}
-        ${l.taskId && byId(l.taskId) && byId(l.taskId).active ? `<p class="muted">Ao concluir a tarefa, os itens pendentes ficam marcados como comprados.</p><div class="g-link-acts"><button class="btn" data-link="${e(id)}">Trocar tarefa</button><button class="btn" id="lUnlink">Desvincular</button></div>` : ''}</section>
+        ${l.taskId && byId(l.taskId) && byId(l.taskId).active && isShopTask(byId(l.taskId)) ? `<p class="muted">Ao concluir a tarefa, os itens pendentes ficam marcados como comprados.</p><div class="g-link-acts"><button class="btn" data-link="${e(id)}">Trocar tarefa</button><button class="btn" id="lUnlink">Desvincular</button></div>` : ''}</section>
       <form class="shop-add" id="lAddItem" autocomplete="off">
         <input class="pill search" id="lName" placeholder="Adicionar item (ex.: leite, pilhas)" enterkeyhint="done" maxlength="80" aria-label="Item">
         <input class="pill search shop-qty" id="lQty" placeholder="Qtd." maxlength="30" aria-label="Quantidade">
@@ -557,20 +559,20 @@
   function openLink(listId) {
     const l = listById(listId); if (!l) return;
     const td = today();
-    const tasks = G().tasks.filter(t => t.active).slice().sort((a, b) => ((b.cat === 'compras') - (a.cat === 'compras')) || ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) || a.title.localeCompare(b.title));
+    const tasks = G().tasks.filter(t => t.active && isShopTask(t)).slice().sort((a, b) => ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) || a.title.localeCompare(b.title));
     const sh = A.openSheet(`Vincular “${l.name}”`, `
-      <p class="muted">Escolha a tarefa. A lista aparece no card da tarefa e, ao concluí-la, os itens pendentes ficam marcados como comprados.</p>
+      <p class="muted">Escolha uma tarefa de 🛒 Compras. A lista aparece no card da tarefa e, ao concluí-la, os itens pendentes ficam marcados como comprados.</p>
       <button class="btn btn-pink wide" id="lkNew">➕ Criar tarefa nova para esta lista</button>
-      <div class="g-pick">${tasks.map(t => `<button class="g-row ${l.taskId === t.id ? 'on' : ''}" data-pick="${e(t.id)}"><span class="g-ico">${e(t.icon)}</span><span class="g-dt"><b>${e(t.title)}</b><small>📅 ${e(dueFull(t, td))} · ${t.repeat.type === 'none' ? 'única' : '↻ ' + e(repeatLabel(t.repeat))}</small></span>${l.taskId === t.id ? '<span class="g-badge">vinculada</span>' : ''}</button>`).join('') || '<p class="muted center">Nenhuma tarefa ativa. Crie uma acima.</p>'}</div>`, 'g-sheet');
+      <div class="g-pick">${tasks.map(t => `<button class="g-row ${l.taskId === t.id ? 'on' : ''}" data-pick="${e(t.id)}"><span class="g-ico">${e(t.icon)}</span><span class="g-dt"><b>${e(t.title)}</b><small>📅 ${e(dueFull(t, td))} · ${t.repeat.type === 'none' ? 'única' : '↻ ' + e(repeatLabel(t.repeat))}</small></span>${l.taskId === t.id ? '<span class="g-badge">vinculada</span>' : ''}</button>`).join('') || '<p class="muted center">Nenhuma tarefa de compras ativa. Crie uma acima.</p>'}</div>`, 'g-sheet');
     $$('[data-pick]', sh.body).forEach(b => b.onclick = () => {
-      const x = listById(listId); const t = byId(b.dataset.pick); if (!x || !t) return A.closeSheet();
+      const x = listById(listId); const t = byId(b.dataset.pick); if (!x || !isShopTask(t)) return A.closeSheet();
       x.taskId = t.id; A.save(); A.closeSheet(); A.render(); A.toast(`🔗 “${x.name}” vinculada a “${t.title}”`);
     });
     $('#lkNew', sh.body).onclick = () => {
       A.closeSheet();
       setTimeout(() => editTask(null, { title: `Comprar: ${l.name}`.slice(0, 100), icon: ICONS.includes(l.icon) ? l.icon : '🛒', cat: 'compras', due: td }, t => {
         const x = listById(listId); if (x) x.taskId = t.id;
-      }), 50);
+      }, { lockCat: true }), 50);
     };
   }
 
@@ -610,7 +612,8 @@
     });
   }
 
-  function editTask(id, preset, onSaved) {
+  function editTask(id, preset, onSaved, opts) {
+    opts = opts || {};
     const isNew = !id;
     const g = G(); const td = today();
     const src = id ? byId(id) : null; if (id && !src) { A.toast('Esta tarefa foi removida no outro aparelho'); A.render(); return; }
@@ -620,7 +623,7 @@
     const sh = A.openSheet(isNew ? 'Nova tarefa' : 'Editar tarefa', `
       <label class="field"><span>O que fazer</span><input id="tT" value="${e(t.title)}" placeholder="ex.: Lavar a louça" maxlength="100"></label>
       <div class="field"><span>Ícone</span><div class="g-icons">${ICONS.map(i => `<label><input type="radio" name="ti" value="${i}" ${t.icon === i ? 'checked' : ''}><i>${i}</i></label>`).join('')}</div></div>
-      <label class="field"><span>Categoria</span><select id="tC">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${c.icon} ${c.label}</option>`).join('')}</select></label>
+      <label class="field"><span>Categoria</span><select id="tC" ${opts.lockCat ? 'disabled' : ''}>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${c.icon} ${c.label}</option>`).join('')}</select>${opts.lockCat ? '<small class="muted">Tarefa criada para uma lista: fica em Compras.</small>' : ''}</label>
       <div class="field"><span>Quem costuma fazer</span><div class="chips">${['ele', 'ela', 'ambos'].map(w => `<label class="chip"><input type="radio" name="tw" value="${w}" ${t.who === w ? 'checked' : ''}>${w === 'ambos' ? 'Ambos' : e(g.people[w].name)}</label>`).join('')}</div></div>
       <label class="field"><span>Repetição</span><select id="tR">
         <option value="none" ${t.repeat.type === 'none' ? 'selected' : ''}>Não repete (tarefa única)</option>
@@ -660,7 +663,7 @@
     $s('#tSave').onclick = () => {
       t.title = $s('#tT').value.trim(); if (!t.title) return A.toast('Escreva o que fazer');
       const ic = sh.body.querySelector('input[name=ti]:checked'); if (ic) t.icon = ic.value;
-      t.cat = $s('#tC').value; t.who = (sh.body.querySelector('input[name=tw]:checked') || {}).value || 'ambos';
+      t.cat = opts.lockCat ? 'compras' : $s('#tC').value; t.who = (sh.body.querySelector('input[name=tw]:checked') || {}).value || 'ambos';
       t.repeat = readRepeat();
       const dv = $s('#tD').value; t.due = isDate(dv) ? dv : (t.repeat.type === 'none' ? null : firstDue(t, td));
       t.meal = $s('#tM').value || null; t.urgent = $s('#tU').checked; t.notes = $s('#tN').value.trim().slice(0, 300);
@@ -668,7 +671,11 @@
       const gg = G(); const ti = gg.tasks.findIndex(x => x.id === t.id);
       if (isNew || ti < 0) gg.tasks.push(t); else gg.tasks[ti] = t;
       if (onSaved) onSaved(t);
-      A.save(); A.closeSheet(); A.render(); A.toast(isNew ? 'Tarefa criada ✅' : 'Tarefa salva');
+      // saiu da categoria Compras: as listas vinculadas a ela ficam livres
+      const freed = t.cat === 'compras' ? [] : (G().lists || []).filter(l => l.taskId === t.id);
+      freed.forEach(l => { l.taskId = ''; });
+      A.save(); A.closeSheet(); A.render();
+      A.toast(freed.length ? `Tarefa salva · ${freed.length === 1 ? `lista “${freed[0].name}” desvinculada` : `${freed.length} listas desvinculadas`} (não é mais de compras)` : isNew ? 'Tarefa criada ✅' : 'Tarefa salva');
     };
     const del = $s('#tDel');
     if (del) del.onclick = async () => {
