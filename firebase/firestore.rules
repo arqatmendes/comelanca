@@ -1,8 +1,28 @@
 rules_version = '2';
+// Regras do banco do Lembrança.
+// Só as contas listadas abaixo podem ler e gravar, e apenas nas coleções que o app usa.
+// Para preencher: Firebase → Authentication → Users → copie o "User UID" de cada conta
+// (André, Fernanda e a conta do Claude) e cole no lugar de cada COLE_O_UID_...
+// Depois: Firestore Database → Regras → cole este arquivo inteiro → Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /households/{house}/{document=**} {
-      allow read, write: if request.auth != null;
+    function familia() {
+      return request.auth != null && request.auth.uid in [
+        'COLE_O_UID_DO_ANDRE',
+        'COLE_O_UID_DA_FERNANDA',
+        'COLE_O_UID_DO_CLAUDE'
+      ];
+    }
+    function colecaoDoApp(col) {
+      return col in ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop'];
+    }
+    // documento razoável: um mapa com poucos campos e id curto
+    function docValido(id) {
+      return id.size() <= 120 && request.resource.data.keys().size() <= 60;
+    }
+    match /households/principal/{col}/{id} {
+      allow read, delete: if familia() && colecaoDoApp(col);
+      allow create, update: if familia() && colecaoDoApp(col) && docValido(id);
     }
   }
 }
