@@ -85,6 +85,7 @@
     if (sc.kids && typeof sc.kids === 'object') for (const id in sc.kids) if (kidIds.has(id)) { const v = sc.kids[id] || {}; out.schoolCfg.kids[id] = { attends: v.attends !== false, variant: VARIANTS[v.variant] ? v.variant : 'regular' }; }
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
     out.meta = { lastBackup: isDate(meta.lastBackup) ? meta.lastBackup : null, created: isDate(meta.created) ? meta.created : today() };
+    out.gov = window.Gov ? window.Gov.normalize(raw.gov) : (raw.gov || { people: {}, tasks: [], done: [] });
     return out;
   }
   function normSchoolEntry(e) {
@@ -240,7 +241,7 @@
   // ---------- Estado e navegação ----------
   const MODE_KEY = 'comelanca:agendaMode';
   let savedMode = 'dia'; try { savedMode = localStorage.getItem(MODE_KEY) === 'semana' ? 'semana' : 'dia'; } catch (e) { /* sem armazenamento */ }
-  const state = { view: 'agenda', agendaMode: savedMode, date: today(), week: weekStart(today()), kid: 'all', dishFilter: 'all', dishQuery: '' };
+  const state = { module: 'gov', view: 'agenda', agendaMode: savedMode, date: today(), week: weekStart(today()), kid: 'all', dishFilter: 'all', dishQuery: '' };
   function setAgendaMode(mode) { state.agendaMode = mode; try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* ok */ } }
   const TABS = [
     { key: 'agenda', label: 'Agenda', icon: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/>' },
@@ -269,19 +270,45 @@
     const pv = $('#crPrev'); if (pv) pv.onclick = () => { restorePrev(); render(); };
     $('#crReset').onclick = () => { if (!confirm('Apagar todos os dados deste aparelho e voltar ao início?')) return; db = normalize(JSON.parse(JSON.stringify(window.SEED))); save(); state.view = 'agenda'; state.kid = 'all'; render(); };
   }
+  const MODS = [{ key: 'gov', label: 'Governança' }, { key: 'come', label: 'Comelança' }];
+  const modSwitchHTML = () => `<nav class="mods" aria-label="Módulo">${MODS.map(x => `<button class="mod ${state.module === x.key ? 'on' : ''}" data-mod="${x.key}">${x.label}</button>`).join('<i class="mod-dot"></i>')}</nav>`;
+  function bindModSwitch(app) { $$('[data-mod]', app).forEach(b => b.onclick = () => switchModule(b.dataset.mod)); }
+  function switchModule(mod, dir) {
+    if (mod === state.module || !window.Gov) return;
+    const app = $('#app');
+    const d = dir || (mod === 'come' ? 'left' : 'right');
+    state.module = mod; window.scrollTo(0, 0); render();
+    app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
+  }
   function renderView() {
+    document.body.classList.toggle('mod-gov', state.module === 'gov' && !!window.Gov);
+    document.body.classList.toggle('mod-come', !(state.module === 'gov' && window.Gov));
+    if (state.module === 'gov' && window.Gov) return renderGov();
     if (state.kid !== 'all' && !kid(state.kid)) state.kid = 'all';
     const app = $('#app');
     if (!TABS.some(t => t.key === state.view)) state.view = 'agenda';
     const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', receitas: 'Receitas', cadastro: 'Cadastro' };
     app.innerHTML = `
-      <header class="top"><h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
+      <header class="top">${modSwitchHTML()}<h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
       <main id="main" class="view-${state.view}"></main>
       <nav class="tabs">${TABS.map(t => `<button class="tab ${state.view === t.key ? 'on' : ''}" data-tab="${t.key}">${svgI(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
     $$('.tab', app).forEach(b => b.onclick = () => go(b.dataset.tab));
     $('#syncDot', app).onclick = () => go('cadastro');
+    bindModSwitch(app);
     updateSyncDot();
     ({ agenda: renderAgenda, pratos: renderDishes, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
+  }
+
+  function renderGov() {
+    const Gv = window.Gov; const app = $('#app');
+    app.innerHTML = `
+      <header class="top g-top">${modSwitchHTML()}<h1 class="g-h1">${Gv.title()}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
+      <main id="main" class="g-main view-${Gv.view}"></main>
+      <nav class="tabs g-tabs">${Gv.TABS.map(t => `<button class="tab ${Gv.view === t.key ? 'on' : ''}" data-gtab="${t.key}">${svgI(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
+    $$('[data-gtab]', app).forEach(b => b.onclick = () => Gv.go(b.dataset.gtab));
+    $('#syncDot', app).onclick = () => { state.module = 'come'; go('cadastro'); };
+    bindModSwitch(app); updateSyncDot();
+    Gv.render($('#main'));
   }
 
   function kidSelect() {
@@ -954,9 +981,28 @@
   }
   window.onAndroidBack = () => {
     if (current) { closeSheet(); return true; }
+    if (state.module === 'gov' && window.Gov) return window.Gov.back();
     if (state.view !== 'agenda') { go('agenda'); return true; }
+    if (window.Gov) { switchModule('gov', 'right'); return true; }
     return false;
   };
+
+  // Deslizar para a esquerda/direita alterna entre Governança e Comelança
+  (function swipe() {
+    let x0 = null, y0 = 0, t0 = 0, ok = false;
+    document.addEventListener('touchstart', ev => {
+      const t = ev.touches[0]; if (!t || ev.touches.length > 1) { x0 = null; return; }
+      ok = !current && !ev.target.closest('input, textarea, select, .sheet-wrap, .g-tornado, [data-noswipe]');
+      x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+    }, { passive: true });
+    document.addEventListener('touchend', ev => {
+      if (x0 === null || !ok) return; const t = ev.changedTouches[0]; if (!t) return;
+      const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - t0 > 700) return;
+      if (dx < 0 && state.module === 'gov') switchModule('come', 'left');
+      else if (dx > 0 && state.module === 'come') switchModule('gov', 'right');
+    }, { passive: true });
+  })();
 
   // ---------- Planilha Excel: baixar modelo e importar pratos ----------
   const TEMPLATE_URL = 'templates/modelo-pratos-comelanca.xlsx';
@@ -1228,7 +1274,7 @@
   }
   // Primeiro login num aparelho que já tinha dados diferentes da nuvem
   function askFirstSync(info, done) {
-    const fmt = c => `${c.kids} criança(s), ${c.dishes} prato(s), ${c.days} dia(s) de cardápio`;
+    const fmt = c => `${c.kids} criança(s), ${c.dishes} prato(s), ${c.days} dia(s) de cardápio, ${c.tasks || 0} tarefa(s)`;
     const sh = openSheet('Sincronizar dados', `
       <p>Este aparelho e a nuvem têm dados diferentes. Qual deve valer?</p>
       <div class="card-plain"><b>☁️ Nuvem</b><br><span class="muted">${fmt(info.cloud)}</span></div>
@@ -1249,6 +1295,20 @@
     sh.onClose = () => { if (!chosen) setTimeout(() => askFirstSync(info, done), 300); }; // a escolha é obrigatória
   }
 
+  // Texto do que está planejado numa refeição (usado nos cards de cozinha do Governança)
+  function mealText(date, slotKey) {
+    const c = cell(date, slotKey); const names = c ? c.items.map(id => dish(id)).filter(Boolean).map(d => d.name) : [];
+    const si = schoolInfo(date, slotKey, db.children);
+    if (si && si.all && !names.length) return 'na escola (' + si.text + ')';
+    return names.join(' + ');
+  }
+  function openMeal(date, slotKey) {
+    state.module = 'come'; state.view = 'agenda'; setAgendaMode('dia'); state.date = date; render();
+    const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left');
+    setTimeout(() => { const el = $('.meal-' + slotKey + '.meal'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120);
+  }
+  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal };
+
   // API exposta à aba de receitas
   const API = {
     get db() { return db; }, save, toast, openSheet, closeSheet, editDish, esc, norm, activeKids, SLOTS, safeUrl, textAllergyHits,
@@ -1256,6 +1316,7 @@
   };
 
   // ---------- Início ----------
+  if (window.Gov) window.Gov.attach(GAPI);
   load();
   render();
   if (window.Sync) {
@@ -1263,5 +1324,11 @@
     window.Sync.attach({ getDb: () => db, applyRemote: applyRemoteDb, toast, askFirstSync });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); } }, 1300);
+  // Abertura: tornado de cards e depois a pilha de tarefas
+  (function opening() {
+    const sp = $('#splash');
+    const done = () => { if (sp) { sp.classList.add('hide'); setTimeout(() => sp.remove(), 400); } };
+    if (window.Gov) window.Gov.tornado({ splash: true, duration: 1800 }).then(() => {}); else setTimeout(done, 900);
+    if (window.Gov) setTimeout(done, 120); // o tornado cobre a tela; o fundo da abertura pode sair
+  })();
 })();

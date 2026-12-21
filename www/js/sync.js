@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const HOUSE = 'principal';
-  const COLS = ['kids', 'dishes', 'plan', 'school', 'config'];
+  const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done'];
   const SYNCED_KEY = 'lembranca:syncedUid';
   const S = { available: false, user: null, status: 'off', error: '', live: false, first: {} };
   const remote = {};   // 'col/id' → dados como estão na nuvem (sem campos técnicos)
@@ -35,6 +35,10 @@
     for (const date in db.plan) m['plan/' + date] = { slots: db.plan[date] };
     for (const date in db.school) m['school/' + date] = { entry: db.school[date] };
     m['config/app'] = { schoolCfg: db.schoolCfg || null };
+    const gov = db.gov || { people: {}, tasks: [], done: [] };
+    gov.tasks.forEach((t, i) => { m['tasks/' + t.id] = Object.assign({}, t, { _o: i }); });
+    gov.done.forEach(d => { m['done/' + d.id] = Object.assign({}, d); });
+    m['config/gov'] = { people: gov.people || {} };
     return m;
   }
   function dbFromRemote(local) {
@@ -46,14 +50,19 @@
       dishes: rows('dishes').sort(byOrder).map(r => noOrder(r[1])),
       plan: {}, school: {},
       schoolCfg: (remote['config/app'] && remote['config/app'].schoolCfg) || local.schoolCfg,
-      meta: local.meta
+      meta: local.meta,
+      gov: {
+        people: (remote['config/gov'] && remote['config/gov'].people) || (local.gov && local.gov.people) || {},
+        tasks: rows('tasks').sort(byOrder).map(r => noOrder(r[1])),
+        done: rows('done').map(r => r[1])
+      }
     };
     rows('plan').forEach(([d, v]) => { out.plan[d] = v.slots || {}; });
     rows('school').forEach(([d, v]) => { if (v.entry) out.school[d] = v.entry; });
     return out;
   }
-  const counts = db => ({ kids: db.children.length, dishes: db.dishes.length, days: Object.keys(db.plan).length });
-  const isEmpty = db => !db.children.length && !db.dishes.length && !Object.keys(db.plan).length && !Object.keys(db.school).length;
+  const counts = db => ({ kids: db.children.length, dishes: db.dishes.length, days: Object.keys(db.plan).length, tasks: ((db.gov || {}).tasks || []).length });
+  const isEmpty = db => !db.children.length && !db.dishes.length && !Object.keys(db.plan).length && !Object.keys(db.school).length && !((db.gov || {}).tasks || []).length && !((db.gov || {}).done || []).length;
   const ref = key => { const [col, id] = key.split('/'); return FB.doc(fs, 'households', HOUSE, col, id); };
 
   // ---------- envio ----------
@@ -83,7 +92,7 @@
     if (pushTimer) { applyTimer = setTimeout(applyRemote, 500); return; } // há mudança local ainda não enviada
     const local = hooks.getDb();
     const next = dbFromRemote(local);
-    const strip2 = d => stable({ c: d.children, d: d.dishes, p: d.plan, s: d.school, g: d.schoolCfg || null });
+    const strip2 = d => stable({ c: d.children, d: d.dishes, p: d.plan, s: d.school, g: d.schoolCfg || null, t: (d.gov || {}).tasks || [], k: ((d.gov || {}).done || []).map(x => x.id).sort(), n: (d.gov || {}).people || {} });
     if (strip2(next) !== strip2(local)) hooks.applyRemote(next);
   }
   function onSnap(col, snap) {
