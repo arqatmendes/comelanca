@@ -152,6 +152,7 @@
       if (!have.has('lm') && !have.has('lt') && !have.has('principal')) warnings.push(`Semana de ${wlabel}: não reconheci as linhas da tabela.`);
       w.cols.forEach((c, k) => {
         const date = `${c.year || inferYear(c.month, ref)}-${pad(c.month)}-${pad(c.day)}`;
+        if (window.LembrancaRules && !window.LembrancaRules.isDate(date)) { warnings.push(`Data inválida no PDF: ${pad(c.day)}/${pad(c.month)} (ignorada).`); return; }
         const dl = `${pad(c.day)}/${pad(c.month)}`;
         if (holiday[k]) { result[date] = { holiday: true }; return; }
         const cells = {}; let lastJ = null, jDone = false;

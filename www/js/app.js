@@ -33,7 +33,7 @@
   const fmtLong = s => { const d = parseISO(s); return `${d.getDate()} de ${MONTHS[d.getMonth()]} de ${d.getFullYear()}`.toUpperCase(); };
   const fmtShort = s => { const d = parseISO(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
   const splitList = s => String(s || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
-  const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseISO(s).getTime());
+  const isDate = s => window.LembrancaRules.isDate(s); // rejeita datas impossíveis (ex.: 31/02)
   const safeColor = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#cccccc';
   const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
   const arr = v => Array.isArray(v) ? v : [];
@@ -1245,12 +1245,38 @@
     }
     return null;
   }
+  // CSV: lido como texto (UTF-8, ou Windows-1252 do Excel antigo), sem converter datas nem números
+  function decodeText(buf) {
+    const u8 = new Uint8Array(buf);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8).replace(/^\uFEFF/, ''); }
+    catch { return new TextDecoder('windows-1252').decode(u8); }
+  }
+  function parseCsv(text) {
+    const first = (text.split(/\r?\n/).find(l => l.trim()) || '');
+    let body = text;
+    let sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+    const m = first.match(/^sep=(.)\s*$/i); if (m) { sep = m[1]; body = text.slice(text.indexOf(first) + first.length).replace(/^\r?\n/, ''); }
+    if ((first.match(/\t/g) || []).length > (first.match(new RegExp('\\' + sep, 'g')) || []).length) sep = '\t';
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < body.length; i++) {
+      const c = body[i];
+      if (q) { if (c === '"') { if (body[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"' && cell === '') q = true;
+      else if (c === sep) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && body[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
   async function importExcel(file) {
     toast('Lendo a planilha…');
     let parsed;
     try {
       await loadXlsxLib();
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const buf = await file.arrayBuffer();
+      const isCsv = /\.csv$/i.test(file.name || '') || /csv/.test(file.type || '');
+      const wb = isCsv ? { SheetNames: ['CSV'], Sheets: { CSV: XLSX.utils.aoa_to_sheet(parseCsv(decodeText(buf))) } } : XLSX.read(buf, { type: 'array' });
       parsed = parseDishWorkbook(wb);
     } catch (e) { return toast('Não consegui ler esta planilha: ' + (e.message || e)); }
     if (!parsed) return toast('Não encontrei a coluna “Prato” e as colunas das refeições. Use o modelo do app.');

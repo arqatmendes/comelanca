@@ -23,7 +23,36 @@
     peixes: 'peixe', amendoins: 'amendoim'
   };
   const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const has = (text, term) => new RegExp('(^|[^a-z])' + reEsc(term) + '(s|es)?(?=[^a-z]|$)').test(text);
+  // Plurais e diminutivos do português (sem acentos): pão → pães/pãozinho, camarão → camarões, bolo → bolinho, pastel → pastéis
+  function wordVariants(w) {
+    const v = new Set([w, w + 's', w + 'es']);
+    if (w.endsWith('ao')) { const r = w.slice(0, -2); ['oes', 'aes', 'aos', 'aozinho', 'aozinhos', 'aozinha', 'oezinhos', 'aezinhos'].forEach(s => v.add(r + s)); }
+    if (/[aoe]$/.test(w)) { const r = w.slice(0, -1); ['inho', 'inha', 'inhos', 'inhas'].forEach(s => v.add(r + s)); ['zinho', 'zinha', 'zinhos', 'zinhas'].forEach(s => v.add(w + s)); }
+    if (w.endsWith('a')) { v.add(w.slice(0, -1) + 'ada'); v.add(w.slice(0, -1) + 'adas'); } // bananada, goiabada
+    if (w.endsWith('l')) { v.add(w.slice(0, -1) + 'is'); v.add(w + 'zinho'); v.add(w + 'zinhos'); }
+    if (w.endsWith('m')) { v.add(w.slice(0, -1) + 'ns'); v.add(w.slice(0, -1) + 'nzinho'); }
+    if (/[rz]$/.test(w)) { v.add(w + 'zinho'); v.add(w + 'zinhos'); }
+    return Array.from(v);
+  }
+  function termVariants(term) {
+    const ws = term.split(' ');
+    if (ws.length === 1) return wordVariants(term);
+    const out = new Set([term]);
+    for (const f of wordVariants(ws[0])) out.add([f].concat(ws.slice(1)).join(' '));
+    const last = ws.length - 1;
+    for (const l of wordVariants(ws[last])) out.add(ws.slice(0, last).concat(l).join(' '));
+    return Array.from(out);
+  }
+  const cache = new Map();
+  function has(text, term) {
+    let re = cache.get(term);
+    if (!re) {
+      const alts = termVariants(term).sort((a, b) => b.length - a.length).map(reEsc).join('|');
+      re = new RegExp('(^|[^a-z])(?:' + alts + ')(?=[^a-z]|$)');
+      cache.set(term, re);
+    }
+    return re.test(text);
+  }
 
   function termsFor(allergy) {
     const a = norm(allergy); if (!a) return [];

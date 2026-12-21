@@ -18,6 +18,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testes
+        run: node --test tests/*.test.mjs
+      - name: Versão do cache offline
+        run: |
+          HASH=$(cd www && find . -type f ! -name sw.js -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
+          sed -i "s/const CACHE = 'lembranca-dev';/const CACHE = 'lembranca-$HASH';/" www/sw.js
+          grep -q "lembranca-$HASH" www/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

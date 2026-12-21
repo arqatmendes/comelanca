@@ -14,3 +14,7 @@ TIMEZONE = "America/Sao_Paulo"
 [[kv_namespaces]]
 binding = "OAUTH_KV"
 id = "KV_ID_PLACEHOLDER"
+
+# Cópia de segurança diária (03:17 em Brasília)
+[triggers]
+crons = ["17 6 * * *"]

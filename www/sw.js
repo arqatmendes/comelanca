@@ -1,7 +1,9 @@
 // Comelança offline: mostra a versão guardada na hora e atualiza em segundo plano
-const CACHE = 'lembranca-v9';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/art.js', 'js/data.js', 'js/allergy.js', 'js/recipes.js', 'js/school.js', 'js/config.js', 'js/sync.js', 'js/governanca.js', 'vendor/firebase.js', 'js/app.js', 'js/pwa.js',
-  'vendor/pdf.min.js', 'vendor/xlsx.mini.min.js', 'templates/modelo-pratos-comelanca.xlsx', 'vendor/pdf.worker.min.js', 'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/lembranca.svg', 'icons/apple-touch-icon.png'];
+// A versão é carimbada na publicação (pages.yml) com um resumo do conteúdo; "dev" só em testes locais
+const CACHE = 'lembranca-dev';
+const FILES = ['./', 'index.html', 'css/app.css', 'js/rules.js', 'js/art.js', 'js/data.js', 'js/allergy.js', 'js/recipes.js', 'js/school.js', 'js/config.js', 'js/sync.js', 'js/governanca.js', 'vendor/firebase.js', 'js/app.js', 'js/pwa.js',
+  'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/lembranca.svg', 'icons/apple-touch-icon.png'];
+// pdf.js, a planilha e o modelo ficam de fora: são guardados na primeira vez que forem usados
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });

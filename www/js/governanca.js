@@ -10,7 +10,7 @@
   const today = () => iso(new Date());
   const diffDays = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
   const weekStart = s => { const d = parseISO(s); d.setDate(d.getDate() - d.getDay()); return iso(d); };
-  const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseISO(s).getTime());
+  const isDate = s => window.LembrancaRules.isDate(s);
   const arr = v => Array.isArray(v) ? v : [];
   const str = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : (typeof v === 'number' && isFinite(v) ? String(v) : '');
   const okId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v);
@@ -46,15 +46,7 @@
   ];
 
   // ---------- Dados ----------
-  function normRepeat(r) {
-    r = r && typeof r === 'object' ? r : {};
-    const type = ['none', 'daily', 'weekly', 'interval', 'monthly'].includes(r.type) ? r.type : 'none';
-    const out = { type };
-    if (type === 'weekly') { out.days = Array.from(new Set(arr(r.days).map(Number).filter(n => n >= 0 && n <= 6))).sort(); if (!out.days.length) out.days = [new Date().getDay()]; }
-    if (type === 'interval') out.every = Math.max(1, Math.min(365, Math.round(+r.every) || 1));
-    if (type === 'monthly') out.dom = Math.max(1, Math.min(31, Math.round(+r.dom) || 1));
-    return out;
-  }
+  const normRepeat = r => window.LembrancaRules.normRepeat(r, today());
   function normalize(g) {
     g = g && typeof g === 'object' ? g : {};
     const p = g.people && typeof g.people === 'object' ? g.people : {};
@@ -65,7 +57,7 @@
       const title = str(t.title, 100).trim(); if (!title) continue;
       ids.add(t.id);
       out.tasks.push({
-        id: t.id, title, icon: str(t.icon, 8) || '✅', cat: CATS[t.cat] ? t.cat : 'outros', who: ['ele', 'ela', 'ambos'].includes(t.who) ? t.who : 'ambos',
+        id: t.id, title, icon: window.LembrancaRules.clip(str(t.icon, 32), 4) || '✅', cat: CATS[t.cat] ? t.cat : 'outros', who: ['ele', 'ela', 'ambos'].includes(t.who) ? t.who : 'ambos',
         repeat: normRepeat(t.repeat), due: isDate(t.due) ? t.due : null, active: t.active !== false, urgent: t.urgent === true,
         meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30),
         shop: t.shop === true
@@ -75,7 +67,7 @@
     for (const d of arr(g.done)) {
       if (!d || typeof d !== 'object' || !okId(d.id) || dids.has(d.id) || !PEOPLE.includes(d.by) || !isDate(d.date)) continue;
       dids.add(d.id);
-      out.done.push({ id: d.id, taskId: okId(d.taskId) ? d.taskId : '', title: str(d.title, 100), icon: str(d.icon, 8), cat: CATS[d.cat] ? d.cat : 'outros', by: d.by,
+      out.done.push({ id: d.id, taskId: okId(d.taskId) ? d.taskId : '', title: str(d.title, 100), icon: window.LembrancaRules.clip(str(d.icon, 32), 4), cat: CATS[d.cat] ? d.cat : 'outros', by: d.by,
         at: str(d.at, 40), date: d.date, prevDue: isDate(d.prevDue) ? d.prevDue : null, prevActive: d.prevActive !== false, prevUrgent: d.prevUrgent === true,
         shopIds: arr(d.shopIds).filter(okId).slice(0, 300) });
     }
@@ -83,51 +75,14 @@
     return out;
   }
 
-  // ---------- Recorrência e urgência ----------
-  function nextDue(t, from) {
-    const r = t.repeat;
-    if (r.type === 'daily') return addDays(from, 1);
-    if (r.type === 'interval') return addDays(from, r.every);
-    if (r.type === 'weekly') { for (let i = 1; i <= 7; i++) { const d = addDays(from, i); if (r.days.includes(parseISO(d).getDay())) return d; } return addDays(from, 7); }
-    if (r.type === 'monthly') {
-      const f = parseISO(from); let y = f.getFullYear(), m = f.getMonth();
-      const make = (yy, mm) => { const last = new Date(yy, mm + 1, 0).getDate(); return iso(new Date(yy, mm, Math.min(r.dom, last))); };
-      let c = make(y, m); if (c <= from) { m++; if (m > 11) { m = 0; y++; } c = make(y, m); }
-      return c;
-    }
-    return null;
-  }
-  // Primeira data de uma tarefa recorrente: hoje, se hoje for um dia previsto
-  function firstDue(t, from) {
-    const r = t.repeat;
-    if (r.type === 'weekly' && !r.days.includes(parseISO(from).getDay())) return nextDue(t, from);
-    if (r.type === 'monthly' && parseISO(from).getDate() !== Math.min(r.dom, new Date(parseISO(from).getFullYear(), parseISO(from).getMonth() + 1, 0).getDate())) return nextDue(t, from);
-    return r.type === 'none' ? null : from;
-  }
-  function level(t, td) {
-    if (!t.active) return null;
-    if (t.urgent || (t.due && t.due < td)) return 'urgente';
-    if (t.due === td) return 'hoje';
-    if (!t.due || t.due <= addDays(td, 6)) return 'semana';
-    return 'depois';
-  }
+  // ---------- Recorrência e urgência: regras compartilhadas com o conector do Claude (www/js/rules.js) ----------
+  const R = window.LembrancaRules;
+  const nextDue = (t, from) => R.nextDue(t.repeat, from);
+  const firstDue = (t, from) => R.firstDue(t.repeat, from);
+  const level = (t, td) => R.level(t, td);
+  const repeatLabel = r => R.repeatLabel(r);
+  const dueLabel = (t, td) => R.dueLabel(t, td);
   const LEVELS = { urgente: { label: 'URGENTE' }, hoje: { label: 'HOJE' }, semana: { label: 'SEMANA' }, depois: { label: 'PRÓXIMAS' } };
-  function repeatLabel(r) {
-    if (r.type === 'daily') return 'Todo dia';
-    if (r.type === 'interval') return r.every === 1 ? 'Todo dia' : `A cada ${r.every} dias`;
-    if (r.type === 'weekly') return r.days.length === 7 ? 'Todo dia' : (r.days.length === 5 && !r.days.includes(0) && !r.days.includes(6) ? 'Dias úteis' : r.days.map(d => DOW3[d].toLowerCase()).join(', '));
-    if (r.type === 'monthly') return `Todo dia ${r.dom}`;
-    return 'Única';
-  }
-  function dueLabel(t, td) {
-    if (!t.due) return 'sem prazo';
-    const n = diffDays(td, t.due);
-    if (n < 0) return n === -1 ? 'atrasada desde ontem' : `atrasada há ${-n} dias`;
-    if (n === 0) return 'hoje';
-    if (n === 1) return 'amanhã';
-    if (n < 7) return `${DOW[parseISO(t.due).getDay()]}, ${fmtShort(t.due)}`;
-    return fmtShort(t.due);
-  }
 
   // ---------- Ilustrações (mascotes, carimbo) ----------
   const INK = '#1E293B';
@@ -288,7 +243,7 @@
       if (t.shop) { rec.shopIds = A.shopDone(); }
       G().done.push(rec);
       if (t.repeat.type === 'none') { t.active = false; t.urgent = false; }
-      else { const base = t.due && t.due > td ? t.due : td; t.due = nextDue(t, base); t.urgent = false; }
+      else { t.due = R.dueAfterDone(t.repeat, t.due, td); t.urgent = false; }
       A.save();
       const stay = afterDone() === 'pilha';
       if (!stay) await tornado();

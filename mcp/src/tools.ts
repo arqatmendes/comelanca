@@ -1,21 +1,11 @@
 // Ferramentas do conector do Lembrança: tarefas (Governança), cardápio e pratos (Comelança) e lista de compras.
-// A lógica de datas, recorrência e conclusão segue a do app (www/js/governanca.js e www/js/app.js).
-import { commit, loadCols, type Data, type Doc, type Env, type Write } from './store';
+// Datas, recorrência e urgência vêm de www/js/rules.js, o mesmo arquivo que o app usa.
+import '../../www/js/rules.js';
+import { commit, ConflictError, loadCols, type Col, type Data, type Doc, type Env, type Write } from './store';
 
-// ---------- datas (no fuso da família) ----------
-const pad = (n: number) => String(n).padStart(2, '0');
-const iso = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-const parse = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
-const addDays = (s: string, n: number) => { const d = parse(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
-const dow = (s: string) => parse(s).getUTCDay();
-const diff = (a: string, b: string) => Math.round((parse(b).getTime() - parse(a).getTime()) / 86400000);
-const isDate = (s: any) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parse(s).getTime());
-export function today(env: Env): string {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE || 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  return p; // en-CA → YYYY-MM-DD
-}
-const weekStart = (s: string) => addDays(s, -dow(s));
-const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const R: any = (globalThis as any).LembrancaRules;
+export const today = (env: Env): string => R.todayIn(env.TIMEZONE || 'America/Sao_Paulo');
+const DIAS: string[] = R.DOW_NAMES;
 const norm = (s: any) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const uid = (p: string) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -23,58 +13,7 @@ const uid = (p: string) => p + Date.now().toString(36) + Math.random().toString(
 const SLOTS: Record<string, string> = { cafe: 'Café da manhã', lanche_manha: 'Lanche da manhã', almoco: 'Almoço', lanche_tarde: 'Lanche da tarde', janta: 'Janta' };
 const SLOT_KEYS = Object.keys(SLOTS);
 const CATS: Record<string, string> = { limpeza: '🧹', cozinha: '🍳', compras: '🛒', roupa: '🧺', jardim: '🪴', criancas: '🧸', casa: '🔧', outros: '⚙️' };
-
-// ---------- recorrência e urgência (igual ao app) ----------
-type Repeat = { type: 'none' | 'daily' | 'weekly' | 'interval' | 'monthly'; days?: number[]; every?: number; dom?: number };
-function normRepeat(r: any): Repeat {
-  r = r && typeof r === 'object' ? r : {};
-  const type = ['none', 'daily', 'weekly', 'interval', 'monthly'].includes(r.type) ? r.type : 'none';
-  const out: Repeat = { type };
-  if (type === 'weekly') { out.days = Array.from(new Set((Array.isArray(r.days) ? r.days : []).map(Number).filter((n: number) => n >= 0 && n <= 6))).sort() as number[]; if (!out.days.length) out.days = [0]; }
-  if (type === 'interval') out.every = Math.max(1, Math.min(365, Math.round(+r.every) || 1));
-  if (type === 'monthly') out.dom = Math.max(1, Math.min(31, Math.round(+r.dom) || 1));
-  return out;
-}
-function nextDue(r: Repeat, from: string): string | null {
-  if (r.type === 'daily') return addDays(from, 1);
-  if (r.type === 'interval') return addDays(from, r.every || 1);
-  if (r.type === 'weekly') { for (let i = 1; i <= 7; i++) { const d = addDays(from, i); if ((r.days || []).includes(dow(d))) return d; } return addDays(from, 7); }
-  if (r.type === 'monthly') {
-    const f = parse(from); let y = f.getUTCFullYear(), m = f.getUTCMonth();
-    const make = (yy: number, mm: number) => { const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate(); return iso(new Date(Date.UTC(yy, mm, Math.min(r.dom || 1, last)))); };
-    let c = make(y, m); if (c <= from) { m++; if (m > 11) { m = 0; y++; } c = make(y, m); }
-    return c;
-  }
-  return null;
-}
-function firstDue(r: Repeat, from: string): string | null {
-  if (r.type === 'none') return null;
-  if (r.type === 'weekly' && !(r.days || []).includes(dow(from))) return nextDue(r, from);
-  if (r.type === 'monthly') { const f = parse(from); const last = new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + 1, 0)).getUTCDate(); if (f.getUTCDate() !== Math.min(r.dom || 1, last)) return nextDue(r, from); }
-  return from;
-}
-function level(t: Doc, td: string): string | null {
-  if (t.active === false) return null;
-  if (t.urgent || (t.due && t.due < td)) return 'URGENTE';
-  if (t.due === td) return 'HOJE';
-  if (!t.due || t.due <= addDays(td, 6)) return 'SEMANA';
-  return 'PRÓXIMAS';
-}
-function repeatLabel(r: Repeat): string {
-  if (r.type === 'daily' || (r.type === 'interval' && r.every === 1)) return 'todo dia';
-  if (r.type === 'interval') return `a cada ${r.every} dias`;
-  if (r.type === 'weekly') return (r.days || []).map(d => DIAS[d]).join(', ');
-  if (r.type === 'monthly') return `todo dia ${r.dom} do mês`;
-  return 'única (não repete)';
-}
-function dueLabel(t: Doc, td: string): string {
-  if (!t.due) return 'sem prazo';
-  const n = diff(td, t.due);
-  if (n < 0) return n === -1 ? 'atrasada desde ontem' : `atrasada há ${-n} dias`;
-  if (n === 0) return 'hoje';
-  if (n === 1) return 'amanhã';
-  return `${DIAS[dow(t.due)]}, ${t.due.slice(8, 10)}/${t.due.slice(5, 7)}`;
-}
+const LEVEL_LABEL: Record<string, string> = { urgente: 'URGENTE', hoje: 'HOJE', semana: 'SEMANA', depois: 'PRÓXIMAS' };
 
 // ---------- leitura dos dados ----------
 const sortByO = (m: Map<string, Doc>): Doc[] => Array.from(m.entries()).map(([id, d]): Doc => ({ ...d, id: d.id || id })).sort((a, b) => (a._o || 0) - (b._o || 0));
@@ -106,7 +45,7 @@ function findTask(data: Data, ref: any, onlyActive = false) {
 function lastEaten(data: Data, dishId: string, before: string): string | null {
   let last: string | null = null;
   const d = data.dishes.get(dishId);
-  if (d && isDate(d.lastServed) && d.lastServed < before) last = d.lastServed;
+  if (d && R.isDate(d.lastServed) && d.lastServed < before) last = d.lastServed;
   for (const [date, p] of data.plan) {
     if (date >= before || (last && date <= last)) continue;
     const slots = p.slots || {};
@@ -120,29 +59,37 @@ function schoolCfg(data: Data) {
 }
 function schoolText(data: Data, date: string, slot: string): string | null {
   const e = (data.school.get(date) || {}).entry; const c = schoolCfg(data);
-  if (!e || !c.slots[slot] || !c.days.includes(dow(date))) return null;
+  if (!e || !c.slots[slot] || !c.days.includes(R.dow(date))) return null;
   if (e.holiday) return null;
   const kids = sortByO(data.kids);
   const att = kids.filter(k => (c.kids[k.id] || {}).attends !== false);
   if (kids.length && !att.length) return null;
   if (typeof e === 'string') return slot === 'almoco' ? e : null;
-  if (slot === 'almoco') { const a = e.almoco || {}; return [a.principal, a.guarnicao].filter(Boolean).join(' + ') + (a.sobremesa ? ` (sobremesa: ${a.sobremesa})` : '') || null; }
+  if (slot === 'almoco') { const a = e.almoco || {}; const main = [a.principal, a.guarnicao].filter(Boolean).join(' + ') || a.base || ''; return main ? main + (a.sobremesa ? ` (sobremesa: ${a.sobremesa})` : '') : null; }
   if (slot === 'janta') return (e.janta || []).join(', ') || null;
   const v = e[slot] || {};
   const parts = (att.length ? att : [null]).map(k => { const variant = k ? ((c.kids[k.id] || {}).variant || 'regular') : 'regular'; return { k, t: (v[variant] && v[variant].length ? v[variant] : v.regular || []).join(' + ') }; });
   const uniq = new Set(parts.map(p => p.t));
   return (uniq.size <= 1 ? parts[0].t : parts.map(p => `${p.k!.name}: ${p.t}`).join(' · ')) || null;
 }
-function dishNames(data: Data, ids: string[]) { return ids.map(id => (data.dishes.get(id) || {}).name).filter(Boolean); }
-function mealText(data: Data, date: string, slot: string): string {
+const dishNames = (data: Data, ids: string[]) => ids.map(id => (data.dishes.get(id) || {}).name).filter(Boolean);
+function mealOf(data: Data, date: string, slot: string) {
   const c = ((data.plan.get(date) || {}).slots || {})[slot];
   const names = c && Array.isArray(c.items) ? dishNames(data, c.items) : [];
   const sch = schoolText(data, date, slot);
-  return [sch ? `escola: ${sch}` : '', names.join(' + ')].filter(Boolean).join(' | ') || 'nada planejado';
+  return { em_casa: names, ...(sch ? { na_escola: sch } : {}), ...(c && c.locked ? { travada: true } : {}) };
+}
+function mealText(data: Data, date: string, slot: string): string {
+  const m = mealOf(data, date, slot);
+  return [m.na_escola ? `escola: ${m.na_escola}` : '', m.em_casa.join(' + ')].filter(Boolean).join(' | ') || 'nada planejado';
 }
 function ageOf(birth: string | null, td: string, age: any): string {
-  if (isDate(birth)) { const b = parse(birth!), t = parse(td); let y = t.getUTCFullYear() - b.getUTCFullYear(); if (t.getUTCMonth() < b.getUTCMonth() || (t.getUTCMonth() === b.getUTCMonth() && t.getUTCDate() < b.getUTCDate())) y--; return `${y} anos`; }
+  if (R.isDate(birth)) { const b = R.parse(birth), t = R.parse(td); let y = t.getUTCFullYear() - b.getUTCFullYear(); if (t.getUTCMonth() < b.getUTCMonth() || (t.getUTCMonth() === b.getUTCMonth() && t.getUTCDate() < b.getUTCDate())) y--; return `${y} anos`; }
   return age != null && age !== '' ? `${age} anos` : 'idade não informada';
+}
+function shopTaskTitle(data: Data): string {
+  const n = sortByO(data.shop).filter(x => !x.done).length;
+  return n ? `Fazer as compras (${n} ${n === 1 ? 'item' : 'itens'})` : 'Fazer as compras';
 }
 
 // ---------- definições das ferramentas ----------
@@ -166,175 +113,229 @@ const taskFields = {
   refeicao: { ...slotEnum, description: 'Liga a tarefa de cozinha a uma refeição do Comelança (mostra o prato planejado)' },
   observacoes: { type: 'string' }
 };
+const RO = { readOnlyHint: true }, W = { readOnlyHint: false, destructiveHint: false }, WD = { readOnlyHint: false, destructiveHint: true };
 
-export const TOOLS = [
-  { name: 'ver_tarefas', title: 'Ver tarefas da casa', annotations: { readOnlyHint: true },
+type ToolDef = { name: string; title: string; description: string; annotations: any; inputSchema: any; cols: readonly Col[] };
+export const TOOL_DEFS: ToolDef[] = [
+  { name: 'resumo_do_dia', title: 'Resumo do dia', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
+    description: 'Tudo o que importa para um dia numa chamada: tarefas urgentes e de hoje, cardápio de hoje e de amanhã (em casa e na escola), lista de compras e quem já concluiu o quê. Ideal para um lembrete diário.',
+    inputSchema: S({ data: { ...date, description: 'Padrão: hoje' } }) },
+  { name: 'ver_tarefas', title: 'Ver tarefas da casa', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
     description: 'Lista as tarefas do Governança com nível de urgência (URGENTE, HOJE, SEMANA, PRÓXIMAS), prazo, repetição e responsável. Use antes de concluir ou editar, para obter o id.',
     inputSchema: S({ filtro: { type: 'string', enum: ['pendentes', 'urgentes', 'hoje', 'semana', 'proximas', 'pausadas', 'todas'], description: 'Padrão: pendentes (urgentes + hoje + semana)' } }) },
-  { name: 'concluir_tarefa', title: 'Concluir tarefa', annotations: { readOnlyHint: false, destructiveHint: false },
+  { name: 'concluir_tarefa', title: 'Concluir tarefa', annotations: W, cols: ['tasks', 'config', 'shop'],
     description: 'Marca uma tarefa como feita por André ou Fernanda, como no app (carimbo CHECK). Recorrentes vão para a próxima data; a tarefa de compras marca a lista como comprada.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título da tarefa' }, quem: { ...whoProp, description: 'Quem fez: "André" ou "Fernanda" (ou "ele"/"ela")' } }, ['tarefa', 'quem']) },
-  { name: 'criar_tarefa', title: 'Criar tarefa', annotations: { readOnlyHint: false, destructiveHint: false },
+  { name: 'adiar_tarefa', title: 'Adiar ou pular tarefa', annotations: W, cols: ['tasks'],
+    description: 'Sem registrar conclusão: "pular" leva uma tarefa recorrente para a próxima vez; "amanha" adia um dia; "data" leva para uma data escolhida.',
+    inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título' }, modo: { type: 'string', enum: ['pular', 'amanha', 'data'] }, data: date }, ['tarefa', 'modo']) },
+  { name: 'desfazer_conclusao', title: 'Desfazer conclusão', annotations: WD, cols: ['tasks', 'done', 'shop', 'config'],
+    description: 'Desfaz a conclusão mais recente de uma tarefa (ou uma conclusão pelo id), restaurando a data, a urgência e os itens de compras.',
+    inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título da tarefa (desfaz a última conclusão dela)' }, conclusao_id: { type: 'string' } }) },
+  { name: 'criar_tarefa', title: 'Criar tarefa', annotations: W, cols: ['tasks', 'config'],
     description: 'Cria uma tarefa no Governança (única ou recorrente).',
     inputSchema: S({ titulo: { type: 'string' }, ...taskFields }, ['titulo']) },
-  { name: 'editar_tarefa', title: 'Editar tarefa', annotations: { readOnlyHint: false, destructiveHint: true },
+  { name: 'editar_tarefa', title: 'Editar tarefa', annotations: WD, cols: ['tasks', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
     description: 'Altera uma tarefa existente: título, responsável, repetição, próxima data, urgência, refeição ligada, pausar ou excluir.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título' }, titulo: { type: 'string' }, ...taskFields, pausada: { type: 'boolean' }, excluir: { type: 'boolean', description: 'Exclui a tarefa (o histórico de conclusões continua)' } }, ['tarefa']) },
-  { name: 'ver_concluidas', title: 'Ver tarefas concluídas', annotations: { readOnlyHint: true },
+  { name: 'ver_concluidas', title: 'Ver tarefas concluídas', annotations: RO, cols: ['done', 'config'],
     description: 'Mostra quantas tarefas cada um concluiu e quais, no dia, na semana (domingo a sábado) ou desde o início.',
     inputSchema: S({ periodo: { type: 'string', enum: ['dia', 'semana', 'tudo'] } }) },
-  { name: 'ver_cardapio', title: 'Ver cardápio', annotations: { readOnlyHint: true },
+  { name: 'ver_cardapio', title: 'Ver cardápio', annotations: RO, cols: ['plan', 'dishes', 'school', 'config', 'kids'],
     description: 'Mostra o cardápio planejado no Comelança (café, lanches, almoço, janta), incluindo o que as crianças comem na escola e feriados.',
     inputSchema: S({ data: { ...date, description: 'Primeiro dia (padrão: hoje)' }, dias: { type: 'integer', minimum: 1, maximum: 14, description: 'Quantos dias (padrão 1)' } }) },
-  { name: 'definir_refeicao', title: 'Definir refeição', annotations: { readOnlyHint: false, destructiveHint: true },
-    description: 'Define os pratos de uma refeição num dia do Comelança. Os pratos precisam estar cadastrados (veja ver_pratos); lista vazia limpa a refeição.',
+  { name: 'definir_refeicao', title: 'Definir refeição', annotations: WD, cols: ['plan', 'dishes', 'school', 'config', 'kids'],
+    description: 'Define os pratos de uma refeição num dia do Comelança. Os pratos precisam estar cadastrados (ver_pratos ou criar_prato); lista vazia limpa a refeição.',
     inputSchema: S({ data: date, refeicao: slotEnum, pratos: { type: 'array', items: { type: 'string' }, description: 'Nomes ou ids dos pratos' }, modo: { type: 'string', enum: ['substituir', 'adicionar'] }, travar: { type: 'boolean', description: 'Trava para a sugestão automática não mudar' } }, ['data', 'refeicao', 'pratos']) },
-  { name: 'ver_pratos', title: 'Ver pratos cadastrados', annotations: { readOnlyHint: true },
+  { name: 'ver_pratos', title: 'Ver pratos cadastrados', annotations: RO, cols: ['dishes', 'plan', 'kids'],
     description: 'Lista os pratos que as crianças gostam, com ingredientes, refeições em que costumam ser servidos, quem gosta e há quanto tempo não comem.',
     inputSchema: S({ refeicao: slotEnum, busca: { type: 'string', description: 'Parte do nome ou ingrediente' } }) },
-  { name: 'ver_familia', title: 'Ver família', annotations: { readOnlyHint: true },
+  { name: 'criar_prato', title: 'Cadastrar prato', annotations: W, cols: ['dishes', 'kids'],
+    description: 'Cadastra um prato novo no Comelança (por padrão "para testar"). Confira alergias em ver_familia antes.',
+    inputSchema: S({ nome: { type: 'string' }, ingredientes: { type: 'array', items: { type: 'string' } }, refeicoes: { type: 'array', minItems: 1, items: slotEnum },
+      quem_gosta: { type: 'array', items: { type: 'string' }, description: 'Nomes das crianças (padrão: todas)' }, situacao: { type: 'string', enum: ['aprovado', 'testar'] }, observacoes: { type: 'string' } }, ['nome', 'refeicoes']) },
+  { name: 'ver_familia', title: 'Ver família', annotations: RO, cols: ['kids', 'config'],
     description: 'Mostra as crianças (idade e alergias) e os nomes de quem faz as tarefas. Consulte antes de sugerir pratos.',
     inputSchema: S({}) },
-  { name: 'ver_lista_compras', title: 'Ver lista de compras', annotations: { readOnlyHint: true },
+  { name: 'ver_lista_compras', title: 'Ver lista de compras', annotations: RO, cols: ['shop', 'tasks'],
     description: 'Mostra a lista de compras do Comelança (a comprar e comprados).', inputSchema: S({}) },
-  { name: 'adicionar_compras', title: 'Adicionar à lista de compras', annotations: { readOnlyHint: false, destructiveHint: false },
+  { name: 'adicionar_compras', title: 'Adicionar à lista de compras', annotations: W, cols: ['shop', 'tasks'],
     description: 'Adiciona itens à lista de compras (itens repetidos não duplicam).',
     inputSchema: S({ itens: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { nome: { type: 'string' }, quantidade: { type: 'string' } }, required: ['nome'] } } }, ['itens']) },
-  { name: 'marcar_comprado', title: 'Marcar itens como comprados', annotations: { readOnlyHint: false, destructiveHint: false },
+  { name: 'marcar_comprado', title: 'Marcar itens como comprados', annotations: W, cols: ['shop', 'tasks'],
     description: 'Marca (ou desmarca) itens da lista de compras como comprados.',
-    inputSchema: S({ itens: { type: 'array', minItems: 1, items: { type: 'string' } }, desmarcar: { type: 'boolean' } }, ['itens']) }
-] as const;
+    inputSchema: S({ itens: { type: 'array', minItems: 1, items: { type: 'string' } }, desmarcar: { type: 'boolean' } }, ['itens']) },
+  { name: 'remover_compras', title: 'Remover itens da lista de compras', annotations: WD, cols: ['shop', 'tasks'],
+    description: 'Remove itens da lista de compras, ou limpa os já comprados.',
+    inputSchema: S({ itens: { type: 'array', items: { type: 'string' } }, limpar_comprados: { type: 'boolean' } }) }
+];
+export const TOOLS = TOOL_DEFS.map(({ cols, ...t }) => t);
 
 // ---------- execução ----------
 type Result = { text: string; isError?: boolean };
 const ok = (o: any): Result => ({ text: typeof o === 'string' ? o : JSON.stringify(o, null, 1) });
 const fail = (m: string): Result => ({ text: m, isError: true });
 
-function readRepeat(r: any, current?: Repeat): Repeat | string {
+function readRepeat(r: any, td: string, current?: any): any | string {
   if (!r) return current || { type: 'none' };
-  const map: Record<string, Repeat['type']> = { nao_repete: 'none', diaria: 'daily', semanal: 'weekly', a_cada_n_dias: 'interval', mensal: 'monthly' };
+  const map: Record<string, string> = { nao_repete: 'none', diaria: 'daily', semanal: 'weekly', a_cada_n_dias: 'interval', mensal: 'monthly' };
   const type = map[r.tipo]; if (!type) return 'Tipo de repetição inválido';
-  const days = (r.dias_da_semana || []).map((d: string) => DIAS.indexOf(norm(d) === 'terca' ? 'terça' : norm(d) === 'sabado' ? 'sábado' : d)).filter((n: number) => n >= 0);
+  const days = (r.dias_da_semana || []).map((d: string) => DIAS.findIndex(x => norm(x) === norm(d))).filter((n: number) => n >= 0);
   if (type === 'weekly' && !days.length) return 'Informe dias_da_semana para a repetição semanal';
-  return normRepeat({ type, days, every: r.a_cada_dias, dom: r.dia_do_mes });
-}
-function shopTaskTitle(data: Data): string {
-  const n = sortByO(data.shop).filter(x => !x.done).length;
-  return n ? `Fazer as compras (${n} ${n === 1 ? 'item' : 'itens'})` : 'Fazer as compras';
+  return R.normRepeat({ type, days, every: r.a_cada_dias, dom: r.dia_do_mes }, td);
 }
 
 export async function callTool(env: Env, name: string, a: any): Promise<Result> {
-  a = a || {};
+  const def = TOOL_DEFS.find(t => t.name === name); if (!def) return fail(`Ferramenta desconhecida: ${name}`);
+  // Se outro aparelho mudar um documento entre a leitura e a gravação, relê e tenta de novo
+  for (let attempt = 0; ; attempt++) {
+    try { return await run(env, def, a || {}); }
+    catch (e) { if (e instanceof ConflictError && attempt < 3) continue; if (e instanceof ConflictError) return fail('Os dados mudaram no celular enquanto eu gravava. Tente de novo.'); throw e; }
+  }
+}
+
+async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
   const td = today(env);
-  const data = await loadCols(env);
+  const data = await loadCols(env, def.cols);
   const w: Write[] = [];
   const P = people(data);
+  const save = () => commit(env, w, data);
   const taskView = (t: Doc) => ({
-    id: t.id, titulo: t.title, nivel: level(t, td), prazo: t.due || null, quando: dueLabel(t, td), repeticao: repeatLabel(normRepeat(t.repeat)),
+    id: t.id, titulo: t.title, nivel: LEVEL_LABEL[R.level(t, td) || ''] || null, prazo: t.due || null, quando: R.dueLabel(t, td), repeticao: R.repeatLabel(R.normRepeat(t.repeat, td)),
     responsavel: whoName(data, t.who || 'ambos'), ...(t.meal ? { refeicao: `${SLOTS[t.meal]}: ${mealText(data, td, t.meal)}` } : {}),
     ...(t.shop ? { lista_de_compras: sortByO(data.shop).filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : '')) } : {}),
     ...(t.notes ? { observacoes: t.notes } : {})
   });
+  const lv = (t: Doc) => R.level(t, td) || '';
+  const order: Record<string, number> = { urgente: 0, hoje: 1, semana: 2, depois: 3 };
+  const byUrgency = (x: Doc, y: Doc) => (order[lv(x)] ?? 9) - (order[lv(y)] ?? 9) || String(x.due || '9').localeCompare(String(y.due || '9'));
 
-  switch (name) {
+  switch (def.name) {
+    case 'resumo_do_dia': {
+      const d = a.data && R.isDate(a.data) ? a.data : td; const amanha = R.addDays(d, 1);
+      const tasks = sortByO(data.tasks).filter(t => ['urgente', 'hoje'].includes(lv(t))).sort(byUrgency);
+      const done = sortByO(data.done).filter(x => x.date === d);
+      const e = (data.school.get(d) || {}).entry;
+      return ok({
+        data: d, dia: DIAS[R.dow(d)], ...(e && e.holiday && schoolCfg(data).days.includes(R.dow(d)) ? { feriado_escolar: true } : {}),
+        tarefas_urgentes_e_de_hoje: tasks.map(taskView),
+        concluidas_hoje: { [P.ele]: done.filter(x => x.by === 'ele').map(x => x.title), [P.ela]: done.filter(x => x.by === 'ela').map(x => x.title) },
+        cardapio_hoje: Object.fromEntries(SLOT_KEYS.map(s => [s, mealOf(data, d, s)])),
+        cardapio_amanha: Object.fromEntries(SLOT_KEYS.map(s => [s, mealOf(data, amanha, s)])),
+        refeicoes_sem_plano_hoje: SLOT_KEYS.filter(s => { const m = mealOf(data, d, s); return !m.em_casa.length && !m.na_escola; }).map(s => SLOTS[s]),
+        lista_de_compras: sortByO(data.shop).filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : ''))
+      });
+    }
     case 'ver_tarefas': {
       const f = a.filtro || 'pendentes';
-      const order: Record<string, number> = { URGENTE: 0, HOJE: 1, SEMANA: 2, 'PRÓXIMAS': 3 };
       let list = sortByO(data.tasks);
       if (f === 'pausadas') list = list.filter(t => t.active === false);
       else if (f !== 'todas') list = list.filter(t => t.active !== false);
-      const lv = (t: Doc) => level(t, td) || '';
-      if (f === 'pendentes') list = list.filter(t => ['URGENTE', 'HOJE', 'SEMANA'].includes(lv(t)));
-      if (f === 'urgentes') list = list.filter(t => lv(t) === 'URGENTE');
-      if (f === 'hoje') list = list.filter(t => ['URGENTE', 'HOJE'].includes(lv(t)));
-      if (f === 'semana') list = list.filter(t => lv(t) === 'SEMANA');
-      if (f === 'proximas') list = list.filter(t => lv(t) === 'PRÓXIMAS');
-      list.sort((x, y) => (order[lv(x)] ?? 9) - (order[lv(y)] ?? 9) || String(x.due || '9').localeCompare(String(y.due || '9')));
-      const doneToday = sortByO(data.done).filter(d => d.date === td);
-      return ok({ hoje: td, filtro: f, total: list.length, concluidas_hoje: doneToday.length, tarefas: list.map(taskView) });
+      if (f === 'pendentes') list = list.filter(t => ['urgente', 'hoje', 'semana'].includes(lv(t)));
+      if (f === 'urgentes') list = list.filter(t => lv(t) === 'urgente');
+      if (f === 'hoje') list = list.filter(t => ['urgente', 'hoje'].includes(lv(t)));
+      if (f === 'semana') list = list.filter(t => lv(t) === 'semana');
+      if (f === 'proximas') list = list.filter(t => lv(t) === 'depois');
+      list.sort(byUrgency);
+      return ok({ hoje: td, filtro: f, total: list.length, concluidas_hoje: sortByO(data.done).filter(d => d.date === td).length, tarefas: list.map(taskView) });
     }
     case 'concluir_tarefa': {
       const who = resolveWho(data, a.quem);
       if (!who || who === 'ambos') return fail(`Diga quem fez: ${P.ele} ou ${P.ela}.`);
       const r = findTask(data, a.tarefa, true); if (r.error) return fail(r.error);
       const t = { ...r.task! };
-      const rec = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon || '✅', cat: t.cat || 'outros', by: who, at: new Date().toISOString(), date: td, prevDue: t.due || null, prevActive: t.active !== false };
-      const rep = normRepeat(t.repeat);
-      if (rep.type === 'none') { t.active = false; t.urgent = false; }
-      else { const base = t.due && t.due > td ? t.due : td; t.due = nextDue(rep, base); t.urgent = false; }
-      const { id: _i, ...task } = t;
-      w.push({ col: 'done', id: rec.id, data: rec }, { col: 'tasks', id: t.id, data: { ...task, id: t.id } });
-      let bought = 0;
-      if (t.shop) for (const x of sortByO(data.shop)) if (!x.done) { bought++; w.push({ col: 'shop', id: x.id, data: { ...x, done: true, doneAt: td } }); }
-      await commit(env, w);
-      return ok({ ok: true, mensagem: `“${t.title}” concluída por ${P[who]}.`, proxima_data: rep.type === 'none' ? null : t.due, itens_marcados_como_comprados: bought || undefined });
+      const rep = R.normRepeat(t.repeat, td);
+      const rec: Doc = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon || '✅', cat: t.cat || 'outros', by: who, at: new Date().toISOString(), date: td, prevDue: t.due || null, prevActive: t.active !== false, prevUrgent: t.urgent === true };
+      if (rep.type === 'none') { t.active = false; t.urgent = false; } else { t.due = R.dueAfterDone(rep, t.due, td); t.urgent = false; }
+      if (t.shop) { rec.shopIds = []; for (const x of sortByO(data.shop)) if (!x.done) { rec.shopIds.push(x.id); w.push({ col: 'shop', id: x.id, data: { ...x, done: true, doneAt: td } }); } }
+      w.push({ col: 'done', id: rec.id, data: rec }, { col: 'tasks', id: t.id, data: t });
+      await save();
+      return ok({ ok: true, mensagem: `“${t.title}” concluída por ${P[who]}.`, proxima_data: rep.type === 'none' ? null : t.due, itens_marcados_como_comprados: rec.shopIds ? rec.shopIds.length : undefined, conclusao_id: rec.id });
+    }
+    case 'adiar_tarefa': {
+      const r = findTask(data, a.tarefa, true); if (r.error) return fail(r.error);
+      const t = { ...r.task! }; const rep = R.normRepeat(t.repeat, td); const from = t.due && t.due > td ? t.due : td;
+      if (a.modo === 'pular') { if (rep.type === 'none') return fail('Esta tarefa não repete; use modo "amanha" ou "data".'); t.due = R.nextDue(rep, from); }
+      else if (a.modo === 'amanha') t.due = R.addDays(from, 1);
+      else { if (!R.isDate(a.data) || a.data < td) return fail('Informe uma data válida (AAAA-MM-DD), de hoje em diante.'); t.due = a.data; }
+      t.urgent = false;
+      w.push({ col: 'tasks', id: t.id, data: t }); await save();
+      return ok({ ok: true, mensagem: `“${t.title}” agora é para ${R.dueLabel(t, td)}.`, prazo: t.due });
+    }
+    case 'desfazer_conclusao': {
+      const all = sortByO(data.done).sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      let d: Doc | undefined;
+      if (a.conclusao_id) d = all.find(x => x.id === a.conclusao_id);
+      else if (a.tarefa) { const r = findTask(data, a.tarefa); if (r.error) return fail(r.error); d = all.find(x => x.taskId === r.task!.id); }
+      if (!d) return fail('Não encontrei essa conclusão. Use ver_concluidas.');
+      const t = data.tasks.get(d.taskId);
+      const later = all.filter(x => x.taskId === d!.taskId && String(x.at) > String(d!.at)).length;
+      if (t && !later) w.push({ col: 'tasks', id: d.taskId, data: { ...t, id: d.taskId, due: d.prevDue ?? null, active: d.prevActive !== false, urgent: d.prevUrgent === true } });
+      for (const sid of d.shopIds || []) { const x = data.shop.get(sid); if (x) w.push({ col: 'shop', id: sid, data: { ...x, done: false, doneAt: null } }); }
+      w.push({ col: 'done', id: d.id, del: true }); await save();
+      return ok({ ok: true, mensagem: `Conclusão de “${d.title}” por ${P[d.by as 'ele' | 'ela']} desfeita.` });
     }
     case 'criar_tarefa': {
       const title = String(a.titulo || '').trim().slice(0, 100); if (!title) return fail('Informe o título.');
-      const rep = readRepeat(a.repeticao); if (typeof rep === 'string') return fail(rep);
+      const rep = readRepeat(a.repeticao, td); if (typeof rep === 'string') return fail(rep);
       const who = a.responsavel ? resolveWho(data, a.responsavel) : 'ambos'; if (!who) return fail(`Responsável inválido. Use ${P.ele}, ${P.ela} ou ambos.`);
-      if (a.prazo && !isDate(a.prazo)) return fail('prazo deve ser AAAA-MM-DD');
+      if (a.prazo && !R.isDate(a.prazo)) return fail('prazo deve ser uma data válida AAAA-MM-DD');
       const cat = CATS[a.categoria] ? a.categoria : (a.refeicao ? 'cozinha' : 'outros');
-      const t: Doc = { id: uid('t'), title, icon: a.icone || CATS[cat], cat, who, repeat: rep, due: a.prazo || (rep.type === 'none' ? td : firstDue(rep, td)), active: true, urgent: a.urgente === true,
+      const t: Doc = { id: uid('t'), title, icon: R.clip(a.icone, 4) || CATS[cat], cat, who, repeat: rep, due: a.prazo || (rep.type === 'none' ? td : R.firstDue(rep, td)), active: true, urgent: a.urgente === true,
         meal: SLOTS[a.refeicao] ? a.refeicao : null, notes: String(a.observacoes || '').slice(0, 300), created: td, source: 'claude', shop: false, _o: maxO(data.tasks) };
-      await commit(env, [{ col: 'tasks', id: t.id, data: t }]);
+      w.push({ col: 'tasks', id: t.id, data: t }); await save();
       return ok({ ok: true, mensagem: `Tarefa “${title}” criada.`, tarefa: taskView(t) });
     }
     case 'editar_tarefa': {
       const r = findTask(data, a.tarefa); if (r.error) return fail(r.error);
       const t = { ...r.task! };
-      if (a.excluir === true) { await commit(env, [{ col: 'tasks', id: t.id, del: true }]); return ok({ ok: true, mensagem: `Tarefa “${t.title}” excluída.` }); }
+      if (a.excluir === true) { w.push({ col: 'tasks', id: t.id, del: true }); await save(); return ok({ ok: true, mensagem: `Tarefa “${t.title}” excluída.` }); }
       if (a.titulo) t.title = String(a.titulo).trim().slice(0, 100);
       if (a.responsavel) { const who = resolveWho(data, a.responsavel); if (!who) return fail('Responsável inválido.'); t.who = who; }
-      if (a.repeticao) { const rep = readRepeat(a.repeticao); if (typeof rep === 'string') return fail(rep); t.repeat = rep; if (!a.prazo && rep.type !== 'none') t.due = firstDue(rep, td); }
-      if (a.prazo !== undefined) { if (!isDate(a.prazo)) return fail('prazo deve ser AAAA-MM-DD'); t.due = a.prazo; }
+      if (a.repeticao) { const rep = readRepeat(a.repeticao, td); if (typeof rep === 'string') return fail(rep); t.repeat = rep; if (!a.prazo && rep.type !== 'none') t.due = R.firstDue(rep, td); }
+      if (a.prazo !== undefined) { if (!R.isDate(a.prazo)) return fail('prazo deve ser uma data válida AAAA-MM-DD'); t.due = a.prazo; }
       if (a.urgente !== undefined) t.urgent = !!a.urgente;
       if (a.categoria && CATS[a.categoria]) t.cat = a.categoria;
-      if (a.icone) t.icon = String(a.icone).slice(0, 8);
+      if (a.icone) t.icon = R.clip(a.icone, 4);
       if (a.refeicao !== undefined) t.meal = SLOTS[a.refeicao] ? a.refeicao : null;
       if (a.observacoes !== undefined) t.notes = String(a.observacoes).slice(0, 300);
-      if (a.pausada !== undefined) { const was = t.active !== false; t.active = !a.pausada; if (!was && t.active && normRepeat(t.repeat).type !== 'none' && (!t.due || t.due < td)) t.due = td; }
-      await commit(env, [{ col: 'tasks', id: t.id, data: t }]);
+      if (a.pausada !== undefined) { const was = t.active !== false; t.active = !a.pausada; if (!was && t.active && R.normRepeat(t.repeat, td).type !== 'none' && (!t.due || t.due < td)) t.due = td; }
+      w.push({ col: 'tasks', id: t.id, data: t }); await save();
       return ok({ ok: true, mensagem: `Tarefa “${t.title}” atualizada.`, tarefa: taskView(t) });
     }
     case 'ver_concluidas': {
-      const p = a.periodo || 'dia'; const ws = weekStart(td);
+      const p = a.periodo || 'dia'; const ws = R.weekStart(td);
       const list = sortByO(data.done).filter(d => p === 'dia' ? d.date === td : p === 'semana' ? d.date >= ws && d.date <= td : true).sort((x, y) => String(y.at).localeCompare(String(x.at)));
-      const cnt = { [P.ele]: list.filter(d => d.by === 'ele').length, [P.ela]: list.filter(d => d.by === 'ela').length };
-      return ok({ periodo: p, desde: p === 'dia' ? td : p === 'semana' ? ws : null, por_pessoa: cnt, concluidas: list.slice(0, 100).map(d => ({ titulo: d.title, quem: P[d.by as 'ele' | 'ela'], data: d.date, hora: String(d.at).slice(11, 16) + ' UTC' })) });
+      const hora = (at: string) => { try { return new Intl.DateTimeFormat('pt-BR', { timeZone: env.TIMEZONE || 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(at)); } catch { return ''; } };
+      return ok({ periodo: p, desde: p === 'dia' ? td : p === 'semana' ? ws : null, por_pessoa: { [P.ele]: list.filter(d => d.by === 'ele').length, [P.ela]: list.filter(d => d.by === 'ela').length },
+        concluidas: list.slice(0, 100).map(d => ({ id: d.id, titulo: d.title, quem: P[d.by as 'ele' | 'ela'], data: d.date, hora: hora(d.at) })) });
     }
     case 'ver_cardapio': {
-      const start = a.data && isDate(a.data) ? a.data : td; const n = Math.max(1, Math.min(14, Number(a.dias) || 1));
-      const days = Array.from({ length: n }, (_, i) => addDays(start, i)).map(d => {
+      const start = a.data && R.isDate(a.data) ? a.data : td; const n = Math.max(1, Math.min(14, Number(a.dias) || 1));
+      const days = Array.from({ length: n }, (_, i) => R.addDays(start, i)).map((d: string) => {
         const e = (data.school.get(d) || {}).entry; const cfg = schoolCfg(data);
-        const out: Doc = { data: d, dia: DIAS[dow(d)], ...(e && e.holiday && cfg.days.includes(dow(d)) ? { feriado_escolar: true } : {}) };
-        for (const s of SLOT_KEYS) {
-          const c = ((data.plan.get(d) || {}).slots || {})[s];
-          const sch = schoolText(data, d, s); const names = c && Array.isArray(c.items) ? dishNames(data, c.items) : [];
-          out[s] = { em_casa: names, ...(sch ? { na_escola: sch } : {}), ...(c && c.locked ? { travada: true } : {}) };
-        }
-        return out;
+        return { data: d, dia: DIAS[R.dow(d)], ...(e && e.holiday && cfg.days.includes(R.dow(d)) ? { feriado_escolar: true } : {}), ...Object.fromEntries(SLOT_KEYS.map(s => [s, mealOf(data, d, s)])) };
       });
       return ok({ hoje: td, cardapio: days });
     }
     case 'definir_refeicao': {
-      if (!isDate(a.data)) return fail('data deve ser AAAA-MM-DD'); if (!SLOTS[a.refeicao]) return fail('refeição inválida');
+      if (!R.isDate(a.data)) return fail('data deve ser uma data válida AAAA-MM-DD'); if (!SLOTS[a.refeicao]) return fail('refeição inválida');
       const dishes = sortByO(data.dishes); const ids: string[] = []; const missing: string[] = [];
       for (const ref of a.pratos || []) {
-        const n = norm(ref);
-        const d = dishes.find(x => x.id === ref) || dishes.find(x => norm(x.name) === n) || (dishes.filter(x => norm(x.name).includes(n)).length === 1 ? dishes.find(x => norm(x.name).includes(n)) : undefined);
+        const n = norm(ref); const part = dishes.filter(x => norm(x.name).includes(n));
+        const d = dishes.find(x => x.id === ref) || dishes.find(x => norm(x.name) === n) || (part.length === 1 ? part[0] : undefined);
         if (d) { if (!ids.includes(d.id)) ids.push(d.id); } else missing.push(ref);
       }
       if (missing.length) {
         const sug = dishes.filter(x => (x.slots || []).includes(a.refeicao)).map(x => x.name);
-        return fail(`Prato(s) não encontrado(s): ${missing.join(', ')}. Pratos cadastrados para ${SLOTS[a.refeicao]}: ${sug.join(', ') || 'nenhum'}. Cadastre o prato no app antes, ou escolha um desses.`);
+        return fail(`Prato(s) não encontrado(s): ${missing.join(', ')}. Pratos cadastrados para ${SLOTS[a.refeicao]}: ${sug.join(', ') || 'nenhum'}. Use criar_prato para cadastrar um novo.`);
       }
       const plan = { ...((data.plan.get(a.data) || {}).slots || {}) };
       const cur = plan[a.refeicao] || { items: [], locked: false };
       const items = a.modo === 'adicionar' ? Array.from(new Set([...(cur.items || []), ...ids])) : ids;
       if (items.length || a.travar) plan[a.refeicao] = { items, locked: a.travar !== undefined ? !!a.travar : !!cur.locked }; else delete plan[a.refeicao];
       w.push(Object.keys(plan).length ? { col: 'plan', id: a.data, data: { slots: plan } } : { col: 'plan', id: a.data, del: true });
-      await commit(env, w);
+      await save();
       return ok({ ok: true, mensagem: `${SLOTS[a.refeicao]} de ${a.data}: ${dishNames(data, items).join(' + ') || 'vazio'}.`, aviso: schoolText(data, a.data, a.refeicao) ? 'Neste dia essa refeição é feita na escola.' : undefined });
     }
     case 'ver_pratos': {
@@ -343,18 +344,27 @@ export async function callTool(env: Env, name: string, a: any): Promise<Result> 
       const list = sortByO(data.dishes).filter(d => d.status !== 'arquivado')
         .filter(d => !a.refeicao || (d.slots || []).includes(a.refeicao))
         .filter(d => !q || norm(d.name + ' ' + (d.ingredients || []).join(' ')).includes(q))
-        .map(d => { const l = lastEaten(data, d.id, addDays(td, 1)); return { id: d.id, nome: d.name, ingredientes: d.ingredients || [], refeicoes: (d.slots || []).map((s: string) => SLOTS[s]), quem_gosta: (d.likedBy || []).map((k: string) => kids.get(k)).filter(Boolean), situacao: d.status || 'aprovado', ultima_vez: l, dias_sem_comer: l ? diff(l, td) : null, ...(d.notes ? { observacoes: d.notes } : {}) }; })
+        .map(d => { const l = lastEaten(data, d.id, R.addDays(td, 1)); return { id: d.id, nome: d.name, ingredientes: d.ingredients || [], refeicoes: (d.slots || []).map((s: string) => SLOTS[s]), quem_gosta: (d.likedBy || []).map((k: string) => kids.get(k)).filter(Boolean), situacao: d.status || 'aprovado', ultima_vez: l, dias_sem_comer: l ? R.diffDays(l, td) : null, ...(d.notes ? { observacoes: d.notes } : {}) }; })
         .sort((x, y) => (y.dias_sem_comer ?? 9999) - (x.dias_sem_comer ?? 9999));
       return ok({ total: list.length, pratos: list });
     }
-    case 'ver_familia': {
-      return ok({ hoje: td, responsaveis_pelas_tarefas: { ele: P.ele, ela: P.ela },
-        criancas: sortByO(data.kids).map(k => ({ nome: k.name, idade: ageOf(k.birth, td, k.age), alergias: k.allergies || [] })) });
+    case 'criar_prato': {
+      const nome = String(a.nome || '').trim().slice(0, 120); if (!nome) return fail('Informe o nome do prato.');
+      if (sortByO(data.dishes).some(d => norm(d.name) === norm(nome))) return fail(`Já existe um prato chamado “${nome}”.`);
+      const slots = (a.refeicoes || []).filter((s: string) => SLOTS[s]); if (!slots.length) return fail('Informe pelo menos uma refeição.');
+      const kids = sortByO(data.kids); const liked: string[] = []; const unknown: string[] = [];
+      for (const n of (a.quem_gosta && a.quem_gosta.length ? a.quem_gosta : kids.map(k => k.name))) { const k = kids.find(x => norm(x.name) === norm(n)); if (k) liked.push(k.id); else unknown.push(n); }
+      if (unknown.length) return fail(`Criança(s) não cadastrada(s): ${unknown.join(', ')}. Use ver_familia.`);
+      const d: Doc = { id: uid('d'), name: nome[0].toUpperCase() + nome.slice(1), ingredients: (a.ingredientes || []).map((x: string) => String(x).toLowerCase().trim().slice(0, 60)).filter(Boolean),
+        slots, likedBy: liked, notes: String(a.observacoes || '').slice(0, 500), variations: {}, status: a.situacao === 'aprovado' ? 'aprovado' : 'testar', lastServed: null, source: 'claude', url: '', pendingLikes: [], likesExplicit: !!(a.quem_gosta && a.quem_gosta.length), _o: maxO(data.dishes) };
+      w.push({ col: 'dishes', id: d.id, data: d }); await save();
+      return ok({ ok: true, mensagem: `Prato “${d.name}” cadastrado (${d.status === 'testar' ? 'para testar' : 'aprovado'}).`, id: d.id });
     }
+    case 'ver_familia':
+      return ok({ hoje: td, responsaveis_pelas_tarefas: { ele: P.ele, ela: P.ela }, criancas: sortByO(data.kids).map(k => ({ nome: k.name, idade: ageOf(k.birth, td, k.age), alergias: k.allergies || [] })) });
     case 'ver_lista_compras': {
       const all = sortByO(data.shop);
-      return ok({ a_comprar: all.filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : '')), comprados: all.filter(x => x.done).map(x => x.name),
-        tarefa_no_governanca: sortByO(data.tasks).some(t => t.shop && t.active !== false) });
+      return ok({ a_comprar: all.filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : '')), comprados: all.filter(x => x.done).map(x => x.name), tarefa_no_governanca: sortByO(data.tasks).some(t => t.shop && t.active !== false) });
     }
     case 'adicionar_compras': {
       const all = sortByO(data.shop); let o = maxO(data.shop); const added: string[] = []; const skipped: string[] = [];
@@ -367,7 +377,7 @@ export async function callTool(env: Env, name: string, a: any): Promise<Result> 
       }
       const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
       if (st) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
-      await commit(env, w);
+      await save();
       return ok({ ok: true, adicionados: added, ja_estavam_na_lista: skipped });
     }
     case 'marcar_comprado': {
@@ -380,9 +390,20 @@ export async function callTool(env: Env, name: string, a: any): Promise<Result> 
       }
       const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
       if (st && changed.length) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
-      await commit(env, w);
+      await save();
       return ok({ ok: true, [a.desmarcar ? 'desmarcados' : 'marcados_como_comprados']: changed, nao_encontrados: missing });
     }
+    case 'remover_compras': {
+      const all = sortByO(data.shop); const removed: string[] = []; const missing: string[] = [];
+      const kill = (x: Doc) => { if (removed.includes(x.name)) return; removed.push(x.name); data.shop.delete(x.id); w.push({ col: 'shop', id: x.id, del: true }); };
+      if (a.limpar_comprados) all.filter(x => x.done).forEach(kill);
+      for (const ref of a.itens || []) { const n = norm(ref); const x = all.find(y => y.id === ref) || all.find(y => norm(y.name) === n); if (x) kill(x); else missing.push(ref); }
+      if (!removed.length && !missing.length) return fail('Informe itens ou limpar_comprados.');
+      const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
+      if (st && removed.length) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
+      await save();
+      return ok({ ok: true, removidos: removed, nao_encontrados: missing });
+    }
   }
-  return fail(`Ferramenta desconhecida: ${name}`);
+  return fail(`Ferramenta desconhecida: ${def.name}`);
 }

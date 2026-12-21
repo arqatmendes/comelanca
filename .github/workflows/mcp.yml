@@ -2,7 +2,7 @@ name: Publicar conector do Claude (MCP)
 on:
   push:
     branches: [main]
-    paths: ['mcp/**', '.github/workflows/mcp.yml']
+    paths: ['mcp/**', 'www/js/rules.js', 'tests/**', '.github/workflows/mcp.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +35,11 @@ jobs:
       - name: Instalar
         if: steps.chk.outputs.ok == 'true'
         run: npm ci --no-audit --no-fund
+      - name: Testes e verificação de tipos
+        if: steps.chk.outputs.ok == 'true'
+        run: |
+          node --test ../tests/*.test.mjs
+          npx tsc --noEmit
       - name: Conta e armazenamento (KV) do login
         if: steps.chk.outputs.ok == 'true'
         run: |

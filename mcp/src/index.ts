@@ -2,7 +2,8 @@
 // - /mcp: servidor MCP (HTTP "streamable", sem estado), protegido por OAuth.
 // - /authorize: página onde a pessoa digita a senha do conector e autoriza o Claude.
 import { OAuthProvider, type AuthRequest } from '@cloudflare/workers-oauth-provider';
-import type { Env } from './store';
+import { snapshotAll, type Env } from './store';
+import { today } from './tools';
 import { TOOLS, callTool } from './tools';
 
 const SERVER = { name: 'lembranca', title: 'Lembrança (Comelança + Governança)', version: '1.0.0' };
@@ -80,10 +81,24 @@ button{padding:12px 16px;border:2px solid #1E293B;border-radius:999px;font-weigh
 <p><b>${esc(opts.client)}</b> quer acessar as tarefas, o cardápio e a lista de compras da família.${opts.domain ? ` Publicado por <b>${esc(opts.domain)}</b>.` : ''}</p>
 <p><small>O acesso será enviado para <b>${esc(opts.redirect)}</b>.${opts.local ? ' <b>Atenção: é um app neste computador.</b>' : ''}</small></p>
 ${opts.error ? `<p class="err">${esc(opts.error)}</p>` : ''}
-<form method="post"><input type="hidden" name="handle" value="${esc(opts.handle)}"><input type="hidden" name="client" value="${esc(opts.client)}"><input type="hidden" name="redirect" value="${esc(opts.redirect)}">
+<form method="post"><input type="hidden" name="handle" value="${esc(opts.handle)}"><input type="hidden" name="client" value="${esc(opts.client)}"><input type="hidden" name="redirect" value="${esc(opts.redirect)}"><input type="hidden" name="local" value="${opts.local ? '1' : ''}">
 <label>Senha do conector<input type="password" name="password" autocomplete="current-password" autofocus></label>
 <div class="row"><button name="decision" value="deny">Recusar</button><button class="ok" name="decision" value="approve">Autorizar</button></div></form></div></html>`;
 }
+function notice(title: string, text: string, status: number): Response {
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lembrança</title>
+<style>body{font-family:system-ui,sans-serif;background:#F4F8F8;color:#1E293B;padding:24px}.c{max-width:420px;margin:10vh auto;background:#fff;border:2.5px solid #1E293B;border-radius:18px;padding:20px}</style>
+<div class="c"><h1>🏠 ${esc(title)}</h1><p>${esc(text)}</p></div></html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+const EXPIRED = () => notice('Pedido expirado', 'Este pedido de autorização expirou ou já foi usado. Volte ao Claude e conecte o Lembrança de novo.', 400);
+// Limite de senhas erradas: 5 por pedido de autorização e 20 por hora por endereço de rede
+const MAX_PER_HANDLE = 5, MAX_PER_IP = 20;
+async function bump(env: Env, key: string, ttl: number): Promise<number> {
+  const n = Number(await env.OAUTH_KV.get(key)) + 1;
+  await env.OAUTH_KV.put(key, String(n), { expirationTtl: ttl });
+  return n;
+}
+const ipOf = (r: Request) => r.headers.get('CF-Connecting-IP') || 'local';
 async function samePassword(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
   const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
@@ -109,16 +124,27 @@ const AuthPage = {
     if (request.method === 'POST') {
       const form = await request.formData();
       const handle = String(form.get('handle') || '');
+      const ipKey = 'bf:ip:' + ipOf(request), hKey = 'bf:h:' + handle.slice(0, 200);
       if (form.get('decision') !== 'approve') {
-        const denied = await oauth.denyConsent(request, handle);
-        return new Response(null, { status: 302, headers: denied.headers });
+        try { const denied = await oauth.denyConsent(request, handle); return new Response(null, { status: 302, headers: denied.headers }); }
+        catch { return EXPIRED(); }
       }
+      if (Number(await env.OAUTH_KV.get(ipKey)) >= MAX_PER_IP || Number(await env.OAUTH_KV.get(hKey)) >= MAX_PER_HANDLE)
+        return notice('Muitas tentativas', 'A senha foi digitada errada muitas vezes. Espere uma hora e conecte o Lembrança de novo pelo Claude.', 429);
       if (!(await samePassword(String(form.get('password') || ''), env.CONNECTOR_PASSWORD || ''))) {
         await new Promise(r => setTimeout(r, 800)); // desacelera tentativas
+        const [nh] = await Promise.all([bump(env, hKey, 3600), bump(env, ipKey, 3600)]);
+        if (nh >= MAX_PER_HANDLE) {
+          try { await oauth.denyConsent(request, handle); } catch { /* já expirado */ }
+          return notice('Muitas tentativas', 'A senha foi digitada errada muitas vezes. Volte ao Claude e conecte o Lembrança de novo.', 429);
+        }
         // o pedido continua válido (não foi aprovado nem recusado): mostra a página de novo
-        return html(page({ client: String(form.get('client') || 'Claude'), redirect: String(form.get('redirect') || ''), local: false, handle, error: 'Senha incorreta. Tente de novo.' }), undefined, 401);
+        return html(page({ client: String(form.get('client') || 'Claude'), redirect: String(form.get('redirect') || ''), local: form.get('local') === '1', handle,
+          error: `Senha incorreta. Tente de novo (${MAX_PER_HANDLE - nh} ${MAX_PER_HANDLE - nh === 1 ? 'tentativa restante' : 'tentativas restantes'}).` }), undefined, 401);
       }
-      const approved = await oauth.approveConsent(request, handle, { scope: ['lembranca'] });
+      let approved: any;
+      try { approved = await oauth.approveConsent(request, handle, { scope: ['lembranca'] }); } catch { return EXPIRED(); }
+      await env.OAUTH_KV.delete(hKey);
       const { redirectTo } = await oauth.completeAuthorization({ request: approved.request, userId: 'familia', metadata: {}, scope: approved.request.scope, props: { user: 'familia' } });
       approved.headers.set('Location', redirectTo);
       return new Response(null, { status: 302, headers: approved.headers });
@@ -153,5 +179,12 @@ function providerFor(origin: string): OAuthProvider<Env> {
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return providerFor(new URL(request.url).origin).fetch(request, env, ctx);
+  },
+  // Cópia de segurança diária de todos os dados no KV (guardada por 30 dias)
+  async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil((async () => {
+      const snap = await snapshotAll(env);
+      await env.OAUTH_KV.put('backup:' + today(env), JSON.stringify({ at: new Date().toISOString(), data: snap }), { expirationTtl: 30 * 86400 });
+    })());
   }
 };

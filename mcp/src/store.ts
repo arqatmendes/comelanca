@@ -17,7 +17,10 @@ export const HOUSE = 'principal';
 export const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop'] as const;
 export type Col = (typeof COLS)[number];
 export type Doc = Record<string, any>;
-export type Data = Record<Col, Map<string, Doc>>;
+export type Data = Record<Col, Map<string, Doc>> & { times: Map<string, string> };
+
+/** O documento mudou entre a leitura e a gravação (outro aparelho editou): a ferramenta deve reler e tentar de novo. */
+export class ConflictError extends Error {}
 
 let token: { value: string; exp: number; email: string } | null = null;
 
@@ -76,15 +79,17 @@ async function api(env: Env, path: string, init?: RequestInit): Promise<any> {
   if (!r.ok) {
     const body = await r.text();
     if (r.status === 403) throw new Error('O Firestore recusou o acesso (403). Confira as regras de acesso e a conta do Claude.');
+    if (/FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND/.test(body) && /commit/.test(path)) throw new ConflictError('documento mudou');
     throw new Error(`Erro do Firestore ${r.status}: ${body.slice(0, 300)}`);
   }
   return r.json();
 }
 
+/** Lê só as coleções pedidas (as outras vêm vazias). Guarda o updateTime de cada documento para a gravação conferir. */
 export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<Data> {
-  const out = {} as Data;
+  const out = { times: new Map<string, string>() } as Data;
+  for (const c of COLS) out[c] = new Map();
   await Promise.all(cols.map(async col => {
-    const m = new Map<string, Doc>();
     let page = '';
     do {
       const j = await api(env, `${docsBase(env)}/households/${HOUSE}/${col}?pageSize=300${page ? '&pageToken=' + encodeURIComponent(page) : ''}`);
@@ -92,23 +97,39 @@ export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<D
         const id = String(d.name).split('/').pop() as string;
         const data = fromFields(d.fields);
         delete data._u; delete data._by;
-        m.set(id, data);
+        out[col].set(id, data);
+        if (d.updateTime) out.times.set(`${col}/${id}`, d.updateTime);
       }
       page = j.nextPageToken || '';
     } while (page);
-    out[col] = m;
   }));
-  for (const c of COLS) if (!out[c]) out[c] = new Map();
   return out;
 }
 
 export type Write = { col: Col; id: string; data?: Doc; del?: boolean };
-export async function commit(env: Env, writes: Write[]): Promise<void> {
+/** Grava em lote. Com `data`, cada documento só é gravado se não mudou desde a leitura (ou se ainda não existia). */
+export async function commit(env: Env, writes: Write[], data?: Data): Promise<void> {
   if (!writes.length) return;
+  const pre = (w: Write) => {
+    if (!data) return undefined;
+    const t = data.times.get(`${w.col}/${w.id}`);
+    return t ? { updateTime: t } : (w.del ? undefined : { exists: false });
+  };
   for (let i = 0; i < writes.length; i += 400) {
-    const chunk = writes.slice(i, i + 400).map(w => w.del
-      ? { delete: docName(env, w.col, w.id) }
-      : { update: { name: docName(env, w.col, w.id), fields: toFields({ ...w.data, _u: Date.now(), _by: 'claude' }) } });
+    const chunk = writes.slice(i, i + 400).map(w => {
+      const cur = pre(w);
+      const base: any = w.del ? { delete: docName(env, w.col, w.id) } : { update: { name: docName(env, w.col, w.id), fields: toFields({ ...w.data, _u: Date.now(), _by: 'claude' }) } };
+      if (cur) base.currentDocument = cur;
+      return base;
+    });
     await api(env, `${docsBase(env)}:commit`, { method: 'POST', body: JSON.stringify({ writes: chunk }) });
   }
+}
+
+/** Cópia de segurança de todos os documentos da casa (usada pelo backup diário). */
+export async function snapshotAll(env: Env): Promise<Record<string, Record<string, Doc>>> {
+  const d = await loadCols(env);
+  const out: Record<string, Record<string, Doc>> = {};
+  for (const c of COLS) out[c] = Object.fromEntries(d[c]);
+  return out;
 }
