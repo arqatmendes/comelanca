@@ -291,7 +291,7 @@
     };
   }
   const MODS = [{ key: 'gov', label: 'Governança' }, { key: 'come', label: 'Comelança' }];
-  const modSwitchHTML = () => `<nav class="mods" aria-label="Módulo">${MODS.map(x => `<button class="mod ${state.module === x.key ? 'on' : ''}" data-mod="${x.key}">${x.label}</button>`).join('<i class="mod-dot"></i>')}</nav>`;
+  const modSwitchHTML = () => `<nav class="mods" aria-label="Módulo">${MODS.map(x => `<button class="mod ${state.module === x.key ? 'on' : ''}" data-mod="${x.key}"${state.module === x.key ? ' aria-current="page"' : ''}><span>${x.label}</span></button>`).join('<i class="mod-dot"></i>')}</nav>`;
   function bindModSwitch(app) { $$('[data-mod]', app).forEach(b => b.onclick = () => switchModule(b.dataset.mod)); }
   function switchModule(mod, dir) {
     if (mod === state.module || !window.Gov) return;
@@ -377,7 +377,7 @@
         ${kidSelect()}
       </div>
       ${schoolHoliday(date) ? '<div class="holiday">🏖️ Feriado — sem aula hoje</div>' : ''}
-      ${db.children.length ? '' : `<button class="card-plain onboard" id="goKids"><b>👋 Bem-vindo(a) ao Comelança!</b><br><span class="muted">Comece pela aba <b>Cadastro</b>: cadastre as crianças, os pratos (um a um ou pela planilha Excel) e o cardápio da escola — ou importe o backup de outro celular.</span>${isIOS && !isStandalone() ? '<br><span class="muted">📱 No iPhone, instale antes pelo Safari: Compartilhar → “Adicionar à Tela de Início”. Os dados do Safari e do app instalado ficam separados.</span>' : ''}</button>`}
+      ${db.children.length ? '' : `<button class="card-plain onboard" id="goKids"><b>👋 Bem-vindo(a) ao Comelança!</b><br><span class="muted">Comece pela aba <b>Cadastro</b>: cadastre as crianças, os pratos (um a um ou pela planilha Excel) e o cardápio da escola — ou importe o backup de outro celular.</span>${!syncState().user && syncState().status !== 'unavailable' ? '<br><span class="muted">☁️ <b>Já usa o Lembrança no outro celular?</b> Entre na conta em Cadastro antes de cadastrar qualquer coisa: assim tudo vem de lá.</span>' : ''}${isIOS && !isStandalone() ? '<br><span class="muted">📱 No iPhone, instale antes pelo Safari: Compartilhar → “Adicionar à Tela de Início”. Os dados do Safari e do app instalado ficam separados.</span>' : ''}</button>`}
       ${!db.dishes.length ? `<section class="card-plain onboard">
         <b>🍽️ Cadastre os pratos que as crianças gostam</b>
         <p class="muted">Use a planilha Excel na aba <b>Cadastro</b> para incluir vários de uma vez, ou cadastre um a um.</p>
@@ -1397,6 +1397,7 @@
     const b = $('#syncDot'); if (!b) return; const st = syncState();
     b.textContent = SYNC_ICON[st.status] || '☁️';
     b.title = SYNC_LABEL[st.status] || '';
+    b.setAttribute('aria-label', 'Sincronização: ' + (SYNC_LABEL[st.status] || 'desligada'));
     b.className = 'sync-dot st-' + st.status;
   }
   function syncSectionHTML() {
@@ -1481,7 +1482,7 @@
     const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left');
     setTimeout(() => { const el = $('.meal-' + slotKey + '.meal'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120);
   }
-  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, shopUndo, openShopping };
+  const GAPI = { get db() { return db; }, save, render, openAccount() { state.module = 'come'; go('cadastro'); }, signedIn: () => !!syncState().user, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, shopUndo, openShopping };
 
   // API exposta à aba de receitas
   const API = {

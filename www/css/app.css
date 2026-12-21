@@ -431,3 +431,15 @@ body.mod-gov {
 /* Pular / adiar no "Quem fez?" */
 .g-skip { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 10px 0 4px; }
 .g-skip .btn { font-size: .78rem; min-height: 44px; }
+
+/* Troca de módulo com área de toque de 44px; indicador de sincronização com cor */
+.mods { margin: -14px auto 0; gap: 2px; }
+.mod { min-height: 44px; min-width: 44px; padding: 0 4px; background: none !important; box-shadow: none !important; font-size: .72rem; }
+.mod span { display: inline-block; padding: 4px 9px; border-radius: 999px; }
+.mod.on span { background: rgba(255,255,255,.85); box-shadow: 0 0 0 1.5px var(--line); }
+.mod-gov .mod.on span { background: #fff; box-shadow: 0 0 0 1.5px var(--g-navy); }
+.sync-dot { width: 44px; height: 44px; right: 8px; top: calc(6px + env(safe-area-inset-top, 0px)); border-width: 3px; }
+.sync-dot.st-synced { border-color: #16a34a; }
+.sync-dot.st-syncing, .sync-dot.st-connecting { border-color: #f59e0b; }
+.sync-dot.st-offline { border-color: #64748b; }
+.sync-dot.st-error { border-color: #dc2626; }

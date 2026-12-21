@@ -231,12 +231,14 @@
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     changed() { schedulePush(); },
     async signIn(email, pass) {
+      await ready;
       if (!S.available) throw new Error('Sincronização indisponível neste aparelho.');
       try { await FB.signInWithEmailAndPassword(auth, String(email).trim(), pass); }
       catch (e) { throw new Error(MSG[e.code] || ('Não foi possível entrar (' + (e.code || e.message) + ').')); }
     },
     async signOut() { flush(); if (auth) await FB.signOut(auth); try { localStorage.removeItem(SYNCED_KEY); } catch (e) { /* ok */ } },
     async resetPassword(email) {
+      await ready;
       try { await FB.sendPasswordResetEmail(auth, String(email).trim()); }
       catch (e) { throw new Error(MSG[e.code] || ('Não foi possível enviar (' + (e.code || e.message) + ').')); }
     },
@@ -244,5 +246,15 @@
     // para testes
     _internals: { entitiesOf, dbFromEntities, stable }
   };
-  init();
+  // O SDK do Firebase (~400 KB) é carregado depois que a primeira tela aparece, sem atrasar a abertura
+  try { if (localStorage.getItem(SYNCED_KEY)) S.status = 'connecting'; } catch (e) { /* ok */ }
+  const ready = new Promise(res => {
+    const done = () => { init(); emit(); res(); };
+    if (window.FB) return setTimeout(done, 0);
+    const sc = document.createElement('script');
+    sc.src = 'vendor/firebase.js'; sc.async = true;
+    sc.onload = done;
+    sc.onerror = () => { S.status = 'unavailable'; emit(); res(); };
+    document.head.appendChild(sc);
+  });
 })();

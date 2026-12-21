@@ -185,7 +185,7 @@
       </div>
       ${!g.tasks.length ? `<section class="g-empty">${ART.robo}${ART.maid}<h3>Bem-vindos ao Governança!</h3>
           <p class="muted">Cadastre as tarefas da casa e marque quem fez cada uma.</p>
-          <button class="btn btn-pink wide" id="gSuggest">✨ Adicionar tarefas sugeridas</button><button class="btn wide" id="gNew">➕ Criar uma tarefa</button></section>`
+          <button class="btn btn-pink wide" id="gSuggest">✨ Adicionar tarefas sugeridas</button><button class="btn wide" id="gNew">➕ Criar uma tarefa</button>${A.signedIn() ? '' : '<button class="btn wide" id="gLogin">☁️ Entrar na conta da família</button>'}</section>`
         : !visible.length ? `<section class="g-empty">${ART.robo}${ART.maid}<h3>Tudo em dia! 🎉</h3><p class="muted">Nenhuma tarefa para esta semana.</p></section>` : ''}
       <div class="g-stack">${visible.map(x => card(x.t, x.lv, td)).join('')}</div>
       ${later.length ? `<button class="g-later-btn" id="gLater">${st.showLater ? '▾' : '▸'} Próximas (${later.length})</button>
@@ -200,6 +200,7 @@
     $$('[data-shoplist]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); A.openShopping(); });
     const gl = $('#gLater', m); if (gl) gl.onclick = () => { st.showLater = !st.showLater; A.render(); };
     const gs = $('#gSuggest', m); if (gs) gs.onclick = () => openSuggestions();
+    const gli = $('#gLogin', m); if (gli) gli.onclick = () => A.openAccount();
     const gn = $('#gNew', m); if (gn) gn.onclick = () => editTask(null);
     const ga = $('#gAdd', m); if (ga) ga.onclick = () => editTask(null);
     $('#gToDone', m).onclick = () => { st.period = 'dia'; go('feitas'); };
@@ -207,7 +208,7 @@
   function card(t, lv, td) {
     const meal = t.meal ? A.mealText(td, t.meal) : null;
     return `<div class="g-card lv-${lv}" data-id="${e(t.id)}" role="button" tabindex="0">
-      <div class="g-card-top"><span class="g-pill p-${lv}">${LEVELS[lv].label}</span><span class="g-when">${e(dueLabel(t, td))}</span>
+      <div class="g-card-top"><span class="g-pill p-${lv}">${LEVELS[lv].label}</span>${lv === 'hoje' && t.due === td ? '' : `<span class="g-when">${e(dueLabel(t, td))}</span>`}
         <button class="g-edit" data-edit="1" aria-label="Editar tarefa">✎</button></div>
       <div class="g-title"><span class="g-ico">${e(t.icon)}</span>${e(t.title)}</div>
       <div class="g-meta"><span>${t.repeat.type === 'none' ? '• Única' : '↻ ' + e(repeatLabel(t.repeat))}</span>${badge(t.who)}</div>
