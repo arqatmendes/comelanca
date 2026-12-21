@@ -1,4 +1,4 @@
-// Ferramentas do conector do Lembrança: tarefas (Governança), cardápio e pratos (Comelança) e lista de compras.
+// Ferramentas do conector do Lembrança: tarefas e listas de compras (Governança), cardápio e pratos (Comelança).
 // Datas, recorrência e urgência vêm de www/js/rules.js, o mesmo arquivo que o app usa.
 import '../../www/js/rules.js';
 import { commit, ConflictError, loadCols, type Col, type Data, type Doc, type Env, type Write } from './store';
@@ -87,9 +87,56 @@ function ageOf(birth: string | null, td: string, age: any): string {
   if (R.isDate(birth)) { const b = R.parse(birth), t = R.parse(td); let y = t.getUTCFullYear() - b.getUTCFullYear(); if (t.getUTCMonth() < b.getUTCMonth() || (t.getUTCMonth() === b.getUTCMonth() && t.getUTCDate() < b.getUTCDate())) y--; return `${y} anos`; }
   return age != null && age !== '' ? `${age} anos` : 'idade não informada';
 }
-function shopTaskTitle(data: Data): string {
-  const n = sortByO(data.shop).filter(x => !x.done).length;
-  return n ? `Fazer as compras (${n} ${n === 1 ? 'item' : 'itens'})` : 'Fazer as compras';
+// ---------- listas de compras (coleção "lists": documentos kind=list e kind=item) ----------
+const MARKET_ID = 'Lmercado';
+const listDocs = (data: Data) => sortByO(data.lists).filter(x => x.kind === 'list');
+const itemDocs = (data: Data, listId?: string) => sortByO(data.lists).filter(x => x.kind === 'item' && (!listId || x.list === listId));
+const pendingItems = (data: Data, listId: string) => itemDocs(data, listId).filter(x => !x.done);
+const itemText = (x: Doc) => x.name + (x.qty ? ` (${x.qty})` : '');
+const maxKindO = (data: Data, kind: string) => Math.max(-1, ...Array.from(data.lists.values()).filter(d => d.kind === kind).map(d => Number(d._o) || 0)) + 1;
+/** Itens da lista antiga do Comelança (coleção "shop", de versões antigas do app) passam para a lista “Mercado”. */
+function migrateShop(data: Data, w: Write[], td: string) {
+  const old = sortByO(data.shop); if (!old.length) return;
+  let L = data.lists.get(MARKET_ID);
+  if (!L || L.kind !== 'list') {
+    const st = sortByO(data.tasks).find(t => t.shop === true && t.active !== false);
+    L = { id: MARKET_ID, kind: 'list', name: 'Mercado', icon: '🛒', taskId: st ? st.id : '', created: td, _o: maxKindO(data, 'list') };
+    data.lists.set(MARKET_ID, L); w.push({ col: 'lists', id: MARKET_ID, data: L });
+  }
+  let o = maxKindO(data, 'item');
+  for (const x of old) {
+    if (!data.lists.has(x.id)) { const it = { id: x.id, kind: 'item', list: MARKET_ID, name: x.name, qty: x.qty || '', done: x.done === true, doneAt: x.doneAt || null, added: x.added || td, source: x.source === 'cardapio' ? 'cardapio' : 'manual', _o: o++ }; data.lists.set(x.id, it); w.push({ col: 'lists', id: x.id, data: it }); }
+    data.shop.delete(x.id); w.push({ col: 'shop', id: x.id, del: true });
+  }
+}
+function findList(data: Data, ref: any): { list?: Doc; error?: string } {
+  const lists = listDocs(data);
+  if (ref === undefined || ref === null || String(ref).trim() === '') {
+    if (lists.length === 1) return { list: lists[0] };
+    return { error: lists.length ? `Diga qual lista: ${lists.map(l => `${l.name} (id ${l.id})`).join('; ')}.` : 'Ainda não há listas de compras. Use criar_lista.' };
+  }
+  const byId = lists.find(l => l.id === ref); if (byId) return { list: byId };
+  const n = norm(ref);
+  const exact = lists.filter(l => norm(l.name) === n); if (exact.length === 1) return { list: exact[0] };
+  const part = lists.filter(l => norm(l.name).includes(n) || n.includes(norm(l.name))); if (part.length === 1) return { list: part[0] };
+  return { error: part.length ? `Mais de uma lista combina com “${ref}”: ${part.map(l => `${l.name} (id ${l.id})`).join('; ')}.` : `Nenhuma lista chamada “${ref}”. Listas: ${lists.map(l => l.name).join(', ') || 'nenhuma'}.` };
+}
+function newList(data: Data, w: Write[], name: string, icon: string, td: string): Doc {
+  const L = { id: uid('L'), kind: 'list', name: name.slice(0, 60), icon: R.clip(icon, 4) || '🛒', taskId: '', created: td, _o: maxKindO(data, 'list') };
+  data.lists.set(L.id, L); w.push({ col: 'lists', id: L.id, data: L });
+  return L;
+}
+function addItems(data: Data, w: Write[], L: Doc, itens: any[], td: string) {
+  const added: string[] = []; const skipped: string[] = []; let o = maxKindO(data, 'item');
+  for (const it of itens || []) {
+    const nm = String((it && typeof it === 'object' ? it.nome : it) || '').trim().slice(0, 80); if (!nm) continue;
+    const qty = it && typeof it === 'object' && it.quantidade ? String(it.quantidade).slice(0, 30) : '';
+    const ex = pendingItems(data, L.id).find(x => norm(x.name) === norm(nm));
+    if (ex) { skipped.push(nm); if (qty) { const x: Doc = { ...ex, qty }; data.lists.set(x.id, x); w.push({ col: 'lists', id: x.id, data: x }); } continue; }
+    const x = { id: uid('i'), kind: 'item', list: L.id, name: nm[0].toUpperCase() + nm.slice(1), qty, done: false, doneAt: null, added: td, source: 'manual', _o: o++ };
+    data.lists.set(x.id, x); w.push({ col: 'lists', id: x.id, data: x }); added.push(x.name);
+  }
+  return { added, skipped };
 }
 
 // ---------- definições das ferramentas ----------
@@ -117,25 +164,25 @@ const RO = { readOnlyHint: true }, W = { readOnlyHint: false, destructiveHint: f
 
 type ToolDef = { name: string; title: string; description: string; annotations: any; inputSchema: any; cols: readonly Col[] };
 export const TOOL_DEFS: ToolDef[] = [
-  { name: 'resumo_do_dia', title: 'Resumo do dia', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
-    description: 'Tudo o que importa para um dia numa chamada: tarefas urgentes e de hoje, cardápio de hoje e de amanhã (em casa e na escola), lista de compras e quem já concluiu o quê. Ideal para um lembrete diário.',
+  { name: 'resumo_do_dia', title: 'Resumo do dia', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop', 'lists'],
+    description: 'Tudo o que importa para um dia numa chamada: tarefas urgentes e de hoje, cardápio de hoje e de amanhã (em casa e na escola), listas de compras e quem já concluiu o quê. Ideal para um lembrete diário.',
     inputSchema: S({ data: { ...date, description: 'Padrão: hoje' } }) },
-  { name: 'ver_tarefas', title: 'Ver tarefas da casa', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
+  { name: 'ver_tarefas', title: 'Ver tarefas da casa', annotations: RO, cols: ['tasks', 'done', 'config', 'plan', 'dishes', 'school', 'kids', 'shop', 'lists'],
     description: 'Lista as tarefas do Governança com nível de urgência (URGENTE, HOJE, SEMANA, PRÓXIMAS), prazo, repetição e responsável. Use antes de concluir ou editar, para obter o id.',
     inputSchema: S({ filtro: { type: 'string', enum: ['pendentes', 'urgentes', 'hoje', 'semana', 'proximas', 'pausadas', 'todas'], description: 'Padrão: pendentes (urgentes + hoje + semana)' } }) },
-  { name: 'concluir_tarefa', title: 'Concluir tarefa', annotations: W, cols: ['tasks', 'config', 'shop'],
-    description: 'Marca uma tarefa como feita por André ou Fernanda, como no app (carimbo CHECK). Recorrentes vão para a próxima data; a tarefa de compras marca a lista como comprada.',
+  { name: 'concluir_tarefa', title: 'Concluir tarefa', annotations: W, cols: ['tasks', 'config', 'shop', 'lists'],
+    description: 'Marca uma tarefa como feita por André ou Fernanda, como no app (carimbo CHECK). Recorrentes vão para a próxima data; os itens pendentes das listas de compras vinculadas à tarefa ficam marcados como comprados.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título da tarefa' }, quem: { ...whoProp, description: 'Quem fez: "André" ou "Fernanda" (ou "ele"/"ela")' } }, ['tarefa', 'quem']) },
   { name: 'adiar_tarefa', title: 'Adiar ou pular tarefa', annotations: W, cols: ['tasks'],
     description: 'Sem registrar conclusão: "pular" leva uma tarefa recorrente para a próxima vez; "amanha" adia um dia; "data" leva para uma data escolhida.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título' }, modo: { type: 'string', enum: ['pular', 'amanha', 'data'] }, data: date }, ['tarefa', 'modo']) },
-  { name: 'desfazer_conclusao', title: 'Desfazer conclusão', annotations: WD, cols: ['tasks', 'done', 'shop', 'config'],
+  { name: 'desfazer_conclusao', title: 'Desfazer conclusão', annotations: WD, cols: ['tasks', 'done', 'shop', 'lists', 'config'],
     description: 'Desfaz a conclusão mais recente de uma tarefa (ou uma conclusão pelo id), restaurando a data, a urgência e os itens de compras.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título da tarefa (desfaz a última conclusão dela)' }, conclusao_id: { type: 'string' } }) },
-  { name: 'criar_tarefa', title: 'Criar tarefa', annotations: W, cols: ['tasks', 'config'],
-    description: 'Cria uma tarefa no Governança (única ou recorrente).',
-    inputSchema: S({ titulo: { type: 'string' }, ...taskFields }, ['titulo']) },
-  { name: 'editar_tarefa', title: 'Editar tarefa', annotations: WD, cols: ['tasks', 'config', 'plan', 'dishes', 'school', 'kids', 'shop'],
+  { name: 'criar_tarefa', title: 'Criar tarefa', annotations: W, cols: ['tasks', 'config', 'shop', 'lists'],
+    description: 'Cria uma tarefa no Governança (única ou recorrente). Com "lista", já vincula uma lista de compras à tarefa.',
+    inputSchema: S({ titulo: { type: 'string' }, ...taskFields, lista: { type: 'string', description: 'Nome ou id de uma lista de compras para vincular a esta tarefa' } }, ['titulo']) },
+  { name: 'editar_tarefa', title: 'Editar tarefa', annotations: WD, cols: ['tasks', 'config', 'plan', 'dishes', 'school', 'kids', 'shop', 'lists'],
     description: 'Altera uma tarefa existente: título, responsável, repetição, próxima data, urgência, refeição ligada, pausar ou excluir.',
     inputSchema: S({ tarefa: { type: 'string', description: 'Id ou título' }, titulo: { type: 'string' }, ...taskFields, pausada: { type: 'boolean' }, excluir: { type: 'boolean', description: 'Exclui a tarefa (o histórico de conclusões continua)' } }, ['tarefa']) },
   { name: 'ver_concluidas', title: 'Ver tarefas concluídas', annotations: RO, cols: ['done', 'config'],
@@ -157,17 +204,24 @@ export const TOOL_DEFS: ToolDef[] = [
   { name: 'ver_familia', title: 'Ver família', annotations: RO, cols: ['kids', 'config'],
     description: 'Mostra as crianças (idade e alergias) e os nomes de quem faz as tarefas. Consulte antes de sugerir pratos.',
     inputSchema: S({}) },
-  { name: 'ver_lista_compras', title: 'Ver lista de compras', annotations: RO, cols: ['shop', 'tasks'],
-    description: 'Mostra a lista de compras do Comelança (a comprar e comprados).', inputSchema: S({}) },
-  { name: 'adicionar_compras', title: 'Adicionar à lista de compras', annotations: W, cols: ['shop', 'tasks'],
-    description: 'Adiciona itens à lista de compras (itens repetidos não duplicam).',
-    inputSchema: S({ itens: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { nome: { type: 'string' }, quantidade: { type: 'string' } }, required: ['nome'] } } }, ['itens']) },
-  { name: 'marcar_comprado', title: 'Marcar itens como comprados', annotations: W, cols: ['shop', 'tasks'],
-    description: 'Marca (ou desmarca) itens da lista de compras como comprados.',
-    inputSchema: S({ itens: { type: 'array', minItems: 1, items: { type: 'string' } }, desmarcar: { type: 'boolean' } }, ['itens']) },
-  { name: 'remover_compras', title: 'Remover itens da lista de compras', annotations: WD, cols: ['shop', 'tasks'],
-    description: 'Remove itens da lista de compras, ou limpa os já comprados.',
-    inputSchema: S({ itens: { type: 'array', items: { type: 'string' } }, limpar_comprados: { type: 'boolean' } }) }
+  { name: 'ver_lista_compras', title: 'Ver listas de compras', annotations: RO, cols: ['shop', 'lists', 'tasks'],
+    description: 'Mostra as listas de compras do Governança (mercado, farmácia, casa…): itens a comprar e comprados e a tarefa vinculada a cada lista, com a data.',
+    inputSchema: S({ lista: { type: 'string', description: 'Nome ou id de uma lista (padrão: todas)' } }) },
+  { name: 'criar_lista', title: 'Criar lista de compras', annotations: W, cols: ['shop', 'lists', 'tasks'],
+    description: 'Cria uma lista de compras no Governança (de qualquer tipo de item), opcionalmente com itens e já vinculada a uma tarefa.',
+    inputSchema: S({ nome: { type: 'string' }, icone: { type: 'string', description: 'Um emoji (padrão 🛒)' }, itens: { type: 'array', items: { type: 'string' } }, tarefa: { type: 'string', description: 'Id ou título de uma tarefa para vincular' } }, ['nome']) },
+  { name: 'vincular_lista', title: 'Vincular lista a uma tarefa', annotations: W, cols: ['shop', 'lists', 'tasks'],
+    description: 'Vincula uma lista de compras a uma tarefa (a lista aparece no card da tarefa e, ao concluí-la, os itens são marcados como comprados), ou desvincula.',
+    inputSchema: S({ lista: { type: 'string', description: 'Nome ou id da lista (ex.: Mercado, Farmácia). Pode omitir se só houver uma.' }, tarefa: { type: 'string', description: 'Id ou título da tarefa' }, desvincular: { type: 'boolean' } }, ['lista']) },
+  { name: 'adicionar_compras', title: 'Adicionar itens a uma lista de compras', annotations: W, cols: ['shop', 'lists', 'tasks'],
+    description: 'Adiciona itens a uma lista de compras (itens repetidos não duplicam). Se a lista indicada não existir, ela é criada.',
+    inputSchema: S({ lista: { type: 'string', description: 'Nome ou id da lista (ex.: Mercado, Farmácia). Pode omitir se só houver uma.' }, itens: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { nome: { type: 'string' }, quantidade: { type: 'string' } }, required: ['nome'] } } }, ['itens']) },
+  { name: 'marcar_comprado', title: 'Marcar itens como comprados', annotations: W, cols: ['shop', 'lists', 'tasks'],
+    description: 'Marca (ou desmarca) itens como comprados. Sem "lista", procura em todas as listas.',
+    inputSchema: S({ lista: { type: 'string', description: 'Nome ou id da lista (ex.: Mercado, Farmácia). Pode omitir se só houver uma.' }, itens: { type: 'array', minItems: 1, items: { type: 'string' } }, desmarcar: { type: 'boolean' } }, ['itens']) },
+  { name: 'remover_compras', title: 'Remover itens de uma lista de compras', annotations: WD, cols: ['shop', 'lists', 'tasks'],
+    description: 'Remove itens de uma lista de compras, ou limpa os já comprados. Sem "lista", procura em todas as listas.',
+    inputSchema: S({ lista: { type: 'string', description: 'Nome ou id da lista (ex.: Mercado, Farmácia). Pode omitir se só houver uma.' }, itens: { type: 'array', items: { type: 'string' } }, limpar_comprados: { type: 'boolean' } }) }
 ];
 export const TOOLS = TOOL_DEFS.map(({ cols, ...t }) => t);
 
@@ -200,10 +254,11 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
   const w: Write[] = [];
   const P = people(data);
   const save = () => commit(env, w, data);
+  if (def.cols.includes('shop') && def.cols.includes('lists')) migrateShop(data, w, td); // só é gravado se a ferramenta gravar algo
   const taskView = (t: Doc) => ({
     id: t.id, titulo: t.title, nivel: LEVEL_LABEL[R.level(t, td) || ''] || null, prazo: t.due || null, quando: R.dueLabel(t, td), repeticao: R.repeatLabel(R.normRepeat(t.repeat, td)),
     responsavel: whoName(data, t.who || 'ambos'), ...(t.meal ? { refeicao: `${SLOTS[t.meal]}: ${mealText(data, td, t.meal)}` } : {}),
-    ...(t.shop ? { lista_de_compras: sortByO(data.shop).filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : '')) } : {}),
+    ...(listDocs(data).some(l => l.taskId === t.id) ? { listas_de_compras: Object.fromEntries(listDocs(data).filter(l => l.taskId === t.id).map(l => [l.name, pendingItems(data, l.id).map(itemText)])) } : {}),
     ...(t.notes ? { observacoes: t.notes } : {})
   });
   const lv = (t: Doc) => R.level(t, td) || '';
@@ -223,7 +278,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
         cardapio_hoje: Object.fromEntries(SLOT_KEYS.map(s => [s, mealOf(data, d, s)])),
         cardapio_amanha: Object.fromEntries(SLOT_KEYS.map(s => [s, mealOf(data, amanha, s)])),
         refeicoes_sem_plano_hoje: SLOT_KEYS.filter(s => { const m = mealOf(data, d, s); return !m.em_casa.length && !m.na_escola; }).map(s => SLOTS[s]),
-        lista_de_compras: sortByO(data.shop).filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : ''))
+        listas_de_compras: Object.fromEntries(listDocs(data).filter(l => pendingItems(data, l.id).length).map(l => [l.name, pendingItems(data, l.id).map(itemText)]))
       });
     }
     case 'ver_tarefas': {
@@ -247,7 +302,9 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const rep = R.normRepeat(t.repeat, td);
       const rec: Doc = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon || '✅', cat: t.cat || 'outros', by: who, at: new Date().toISOString(), date: td, prevDue: t.due || null, prevActive: t.active !== false, prevUrgent: t.urgent === true };
       if (rep.type === 'none') { t.active = false; t.urgent = false; } else { t.due = R.dueAfterDone(rep, t.due, td); t.urgent = false; }
-      if (t.shop) { rec.shopIds = []; for (const x of sortByO(data.shop)) if (!x.done) { rec.shopIds.push(x.id); w.push({ col: 'shop', id: x.id, data: { ...x, done: true, doneAt: td } }); } }
+      const bought: string[] = [];
+      for (const l of listDocs(data).filter(l => l.taskId === t.id)) for (const x of pendingItems(data, l.id)) { bought.push(x.id); w.push({ col: 'lists', id: x.id, data: { ...x, done: true, doneAt: td } }); }
+      if (bought.length) rec.shopIds = bought;
       w.push({ col: 'done', id: rec.id, data: rec }, { col: 'tasks', id: t.id, data: t });
       await save();
       return ok({ ok: true, mensagem: `“${t.title}” concluída por ${P[who]}.`, proxima_data: rep.type === 'none' ? null : t.due, itens_marcados_como_comprados: rec.shopIds ? rec.shopIds.length : undefined, conclusao_id: rec.id });
@@ -271,7 +328,7 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       const t = data.tasks.get(d.taskId);
       const later = all.filter(x => x.taskId === d!.taskId && String(x.at) > String(d!.at)).length;
       if (t && !later) w.push({ col: 'tasks', id: d.taskId, data: { ...t, id: d.taskId, due: d.prevDue ?? null, active: d.prevActive !== false, urgent: d.prevUrgent === true } });
-      for (const sid of d.shopIds || []) { const x = data.shop.get(sid); if (x) w.push({ col: 'shop', id: sid, data: { ...x, done: false, doneAt: null } }); }
+      for (const sid of d.shopIds || []) { const x = data.lists.get(sid); if (x && x.kind === 'item') w.push({ col: 'lists', id: sid, data: { ...x, id: sid, done: false, doneAt: null } }); }
       w.push({ col: 'done', id: d.id, del: true }); await save();
       return ok({ ok: true, mensagem: `Conclusão de “${d.title}” por ${P[d.by as 'ele' | 'ela']} desfeita.` });
     }
@@ -282,14 +339,20 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
       if (a.prazo && !R.isDate(a.prazo)) return fail('prazo deve ser uma data válida AAAA-MM-DD');
       const cat = CATS[a.categoria] ? a.categoria : (a.refeicao ? 'cozinha' : 'outros');
       const t: Doc = { id: uid('t'), title, icon: R.clip(a.icone, 4) || CATS[cat], cat, who, repeat: rep, due: a.prazo || (rep.type === 'none' ? td : R.firstDue(rep, td)), active: true, urgent: a.urgente === true,
-        meal: SLOTS[a.refeicao] ? a.refeicao : null, notes: String(a.observacoes || '').slice(0, 300), created: td, source: 'claude', shop: false, _o: maxO(data.tasks) };
+        meal: SLOTS[a.refeicao] ? a.refeicao : null, notes: String(a.observacoes || '').slice(0, 300), created: td, source: 'claude', _o: maxO(data.tasks) };
+      let linked = '';
+      if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); const L: Doc = { ...r.list!, taskId: t.id }; data.lists.set(L.id, L); w.push({ col: 'lists', id: L.id, data: L }); linked = L.name; }
+      data.tasks.set(t.id, t);
       w.push({ col: 'tasks', id: t.id, data: t }); await save();
-      return ok({ ok: true, mensagem: `Tarefa “${title}” criada.`, tarefa: taskView(t) });
+      return ok({ ok: true, mensagem: `Tarefa “${title}” criada${linked ? ` e vinculada à lista “${linked}”` : ''}.`, tarefa: taskView(t) });
     }
     case 'editar_tarefa': {
       const r = findTask(data, a.tarefa); if (r.error) return fail(r.error);
       const t = { ...r.task! };
-      if (a.excluir === true) { w.push({ col: 'tasks', id: t.id, del: true }); await save(); return ok({ ok: true, mensagem: `Tarefa “${t.title}” excluída.` }); }
+      if (a.excluir === true) {
+        w.push({ col: 'tasks', id: t.id, del: true });
+        for (const l of listDocs(data).filter(l => l.taskId === t.id)) w.push({ col: 'lists', id: l.id, data: { ...l, taskId: '' } });
+        await save(); return ok({ ok: true, mensagem: `Tarefa “${t.title}” excluída.` }); }
       if (a.titulo) t.title = String(a.titulo).trim().slice(0, 100);
       if (a.responsavel) { const who = resolveWho(data, a.responsavel); if (!who) return fail('Responsável inválido.'); t.who = who; }
       if (a.repeticao) { const rep = readRepeat(a.repeticao, td); if (typeof rep === 'string') return fail(rep); t.repeat = rep; if (!a.prazo && rep.type !== 'none') t.due = R.firstDue(rep, td); }
@@ -363,46 +426,64 @@ async function run(env: Env, def: ToolDef, a: any): Promise<Result> {
     case 'ver_familia':
       return ok({ hoje: td, responsaveis_pelas_tarefas: { ele: P.ele, ela: P.ela }, criancas: sortByO(data.kids).map(k => ({ nome: k.name, idade: ageOf(k.birth, td, k.age), alergias: k.allergies || [] })) });
     case 'ver_lista_compras': {
-      const all = sortByO(data.shop);
-      return ok({ a_comprar: all.filter(x => !x.done).map(x => x.name + (x.qty ? ` (${x.qty})` : '')), comprados: all.filter(x => x.done).map(x => x.name), tarefa_no_governanca: sortByO(data.tasks).some(t => t.shop && t.active !== false) });
+      const view = (l: Doc) => {
+        const t = l.taskId ? data.tasks.get(l.taskId) : null; const items = itemDocs(data, l.id);
+        return { id: l.id, lista: `${l.icon || '🛒'} ${l.name}`, a_comprar: items.filter(x => !x.done).map(itemText), comprados: items.filter(x => x.done).map(x => x.name),
+          tarefa_vinculada: t && t.active !== false ? { id: l.taskId, titulo: t.title, prazo: t.due || null, quando: R.dueLabel(t, td) } : null };
+      };
+      if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); return ok(view(r.list!)); }
+      const lists = listDocs(data);
+      return ok({ hoje: td, total: lists.length, listas: lists.map(view), ...(lists.length ? {} : { dica: 'Nenhuma lista ainda. Use criar_lista.' }) });
+    }
+    case 'criar_lista': {
+      const nome = String(a.nome || '').trim(); if (!nome) return fail('Informe o nome da lista.');
+      if (listDocs(data).some(l => norm(l.name) === norm(nome))) return fail(`Já existe uma lista “${nome}”. Use adicionar_compras.`);
+      let t: Doc | undefined;
+      if (a.tarefa) { const r = findTask(data, a.tarefa, true); if (r.error) return fail(r.error); t = r.task; }
+      const L = newList(data, w, nome, a.icone || '🛒', td);
+      if (t) { L.taskId = t.id; }
+      const { added } = addItems(data, w, L, a.itens || [], td);
+      await save();
+      return ok({ ok: true, mensagem: `Lista “${L.name}” criada${added.length ? ` com ${added.length} ${added.length === 1 ? 'item' : 'itens'}` : ''}${t ? ` e vinculada a “${t.title}”` : ''}.`, id: L.id });
+    }
+    case 'vincular_lista': {
+      const r = findList(data, a.lista); if (r.error) return fail(r.error);
+      const L = { ...r.list! };
+      if (a.desvincular) { L.taskId = ''; w.push({ col: 'lists', id: L.id, data: L }); await save(); return ok({ ok: true, mensagem: `Lista “${L.name}” desvinculada.` }); }
+      if (!a.tarefa) return fail('Informe a tarefa (ou desvincular: true).');
+      const rt = findTask(data, a.tarefa, true); if (rt.error) return fail(rt.error);
+      L.taskId = rt.task!.id; w.push({ col: 'lists', id: L.id, data: L }); await save();
+      return ok({ ok: true, mensagem: `Lista “${L.name}” vinculada a “${rt.task!.title}” (${R.dueLabel(rt.task!, td)}).` });
     }
     case 'adicionar_compras': {
-      const all = sortByO(data.shop); let o = maxO(data.shop); const added: string[] = []; const skipped: string[] = [];
-      for (const it of a.itens || []) {
-        const nm = String(it.nome || '').trim().slice(0, 80); if (!nm) continue;
-        const ex = all.find(x => !x.done && norm(x.name) === norm(nm));
-        if (ex) { skipped.push(nm); if (it.quantidade) w.push({ col: 'shop', id: ex.id, data: { ...ex, qty: String(it.quantidade).slice(0, 30) } }); continue; }
-        const x = { id: uid('s'), name: nm[0].toUpperCase() + nm.slice(1), qty: String(it.quantidade || '').slice(0, 30), done: false, source: 'manual', added: td, doneAt: null, _o: o++ };
-        all.push(x); data.shop.set(x.id, x); w.push({ col: 'shop', id: x.id, data: x }); added.push(x.name);
-      }
-      const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
-      if (st) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
+      let L: Doc | undefined; let created = false;
+      if (a.lista) { const r = findList(data, a.lista); if (r.list) L = r.list; else if (/Nenhuma lista/.test(r.error || '')) { L = newList(data, w, String(a.lista).trim(), '🛒', td); created = true; } else return fail(r.error!); }
+      else { const lists = listDocs(data); if (!lists.length) { L = newList(data, w, 'Mercado', '🛒', td); created = true; } else { const r = findList(data, undefined); if (r.error) return fail(r.error); L = r.list; } }
+      const { added, skipped } = addItems(data, w, L!, a.itens, td);
       await save();
-      return ok({ ok: true, adicionados: added, ja_estavam_na_lista: skipped });
+      return ok({ ok: true, lista: L!.name, ...(created ? { lista_criada: true } : {}), adicionados: added, ja_estavam_na_lista: skipped });
     }
-    case 'marcar_comprado': {
-      const all = sortByO(data.shop); const changed: string[] = []; const missing: string[] = [];
-      for (const ref of a.itens || []) {
-        const n = norm(ref); const x = all.find(y => y.id === ref) || all.find(y => norm(y.name) === n) || all.find(y => norm(y.name).includes(n));
-        if (!x) { missing.push(ref); continue; }
-        x.done = !a.desmarcar; x.doneAt = x.done ? td : null; data.shop.set(x.id, x);
-        w.push({ col: 'shop', id: x.id, data: x }); changed.push(x.name);
-      }
-      const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
-      if (st && changed.length) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
-      await save();
-      return ok({ ok: true, [a.desmarcar ? 'desmarcados' : 'marcados_como_comprados']: changed, nao_encontrados: missing });
-    }
+    case 'marcar_comprado':
     case 'remover_compras': {
-      const all = sortByO(data.shop); const removed: string[] = []; const missing: string[] = [];
-      const kill = (x: Doc) => { if (removed.includes(x.name)) return; removed.push(x.name); data.shop.delete(x.id); w.push({ col: 'shop', id: x.id, del: true }); };
-      if (a.limpar_comprados) all.filter(x => x.done).forEach(kill);
-      for (const ref of a.itens || []) { const n = norm(ref); const x = all.find(y => y.id === ref) || all.find(y => norm(y.name) === n); if (x) kill(x); else missing.push(ref); }
-      if (!removed.length && !missing.length) return fail('Informe itens ou limpar_comprados.');
-      const st = sortByO(data.tasks).find(t => t.shop && t.active !== false);
-      if (st && removed.length) w.push({ col: 'tasks', id: st.id, data: { ...st, title: shopTaskTitle(data) } });
+      let pool = itemDocs(data);
+      if (a.lista) { const r = findList(data, a.lista); if (r.error) return fail(r.error); pool = itemDocs(data, r.list!.id); }
+      const changed: string[] = []; const missing: string[] = [];
+      const find = (ref: string, pend?: boolean) => { const n = norm(ref); const c = pool.filter(y => pend === undefined || !y.done === pend); return c.find(y => y.id === ref) || c.find(y => norm(y.name) === n) || c.find(y => norm(y.name).includes(n)); };
+      if (def.name === 'marcar_comprado') {
+        for (const ref of a.itens || []) {
+          const x = find(ref, !a.desmarcar) || find(ref); if (!x) { missing.push(ref); continue; }
+          const nx = { ...x, done: !a.desmarcar, doneAt: a.desmarcar ? null : td }; data.lists.set(x.id, nx); pool = pool.map(y => y.id === x.id ? nx : y);
+          w.push({ col: 'lists', id: x.id, data: nx }); changed.push(x.name);
+        }
+        await save();
+        return ok({ ok: true, [a.desmarcar ? 'desmarcados' : 'marcados_como_comprados']: changed, nao_encontrados: missing });
+      }
+      const kill = (x: Doc) => { if (changed.includes(x.name)) return; changed.push(x.name); data.lists.delete(x.id); pool = pool.filter(y => y.id !== x.id); w.push({ col: 'lists', id: x.id, del: true }); };
+      if (a.limpar_comprados) pool.filter(x => x.done).forEach(kill);
+      for (const ref of a.itens || []) { const n = norm(ref); const x = pool.find(y => y.id === ref) || pool.find(y => norm(y.name) === n); if (x) kill(x); else missing.push(ref); }
+      if (!changed.length && !missing.length) return fail('Informe itens ou limpar_comprados.');
       await save();
-      return ok({ ok: true, removidos: removed, nao_encontrados: missing });
+      return ok({ ok: true, removidos: changed, nao_encontrados: missing });
     }
   }
   return fail(`Ferramenta desconhecida: ${def.name}`);

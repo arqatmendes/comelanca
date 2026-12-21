@@ -85,15 +85,22 @@
     if (sc.kids && typeof sc.kids === 'object') for (const id in sc.kids) if (kidIds.has(id)) { const v = sc.kids[id] || {}; out.schoolCfg.kids[id] = { attends: v.attends !== false, variant: VARIANTS[v.variant] ? v.variant : 'regular' }; }
     const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
     out.meta = { lastBackup: isDate(meta.lastBackup) ? meta.lastBackup : null, created: isDate(meta.created) ? meta.created : today() };
-    out.gov = window.Gov ? window.Gov.normalize(raw.gov) : (raw.gov || { people: {}, tasks: [], done: [] });
-    const sids = new Set(); out.shopping = [];
-    for (const it of arr(raw.shopping)) {
-      if (!it || typeof it !== 'object' || !okId(it.id) || sids.has(it.id)) continue;
-      const name = str(it.name, 80).trim(); if (!name) continue;
-      sids.add(it.id);
-      out.shopping.push({ id: it.id, name, qty: str(it.qty, 30).trim(), done: it.done === true, source: it.source === 'cardapio' ? 'cardapio' : 'manual',
-        added: isDate(it.added) ? it.added : today(), doneAt: isDate(it.doneAt) ? it.doneAt : null });
+    // A lista de compras antiga (Comelança) vira a lista “Mercado” no Governança, com os mesmos itens
+    let graw = raw.gov && typeof raw.gov === 'object' ? raw.gov : {};
+    const oldShop = arr(raw.shopping).filter(it => it && typeof it === 'object' && okId(it.id));
+    if (oldShop.length) {
+      graw = Object.assign({}, graw, { lists: arr(graw.lists).slice(), items: arr(graw.items).slice() });
+      let L = graw.lists.find(l => l && l.id === MARKET_ID);
+      if (!L) { L = { id: MARKET_ID, name: 'Mercado', icon: '🛒', taskId: '', created: today() }; graw.lists.push(L); }
+      if (!L.taskId) { const st = arr(graw.tasks).find(t => t && t.shop === true && t.active !== false); if (st) { L = Object.assign({}, L, { taskId: st.id }); graw.lists = graw.lists.map(l => l && l.id === MARKET_ID ? L : l); } }
+      // o app antigo punha o número de itens no título da tarefa de compras
+      graw.tasks = arr(graw.tasks).map(t => t && t.shop === true && /^Fazer as compras \(\d+ ite(m|ns)\)$/.test(t.title || '') ? Object.assign({}, t, { title: 'Fazer as compras' }) : t);
+      const have = new Set(graw.items.map(x => x && x.id));
+      oldShop.forEach(it => { if (!have.has(it.id)) graw.items.push(Object.assign({}, it, { list: MARKET_ID })); });
+      shopMigrated = true;
     }
+    out.gov = window.Gov ? window.Gov.normalize(graw) : graw;
+    out.shopping = [];
     return out;
   }
   function normSchoolEntry(e) {
@@ -107,6 +114,8 @@
     return { src, lanche_manha: snack(e.lanche_manha), lanche_tarde: snack(e.lanche_tarde), janta: list(e.janta),
       almoco: { base: str(a.base, 200), principal: str(a.principal, 200), guarnicao: str(a.guarnicao, 200), salada: str(a.salada, 200), sobremesa: str(a.sobremesa, 200) } };
   }
+  const MARKET_ID = 'Lmercado';
+  let shopMigrated = false;
   function load() {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY)); } catch (e) { raw = null; }
@@ -117,6 +126,8 @@
     try { db = normalize(raw && raw.dishes ? raw : JSON.parse(JSON.stringify(window.SEED))); }
     catch (e) { db = normalize(JSON.parse(JSON.stringify(window.SEED))); }
     eatIdx = null;
+    if (shopMigrated && !migrated) { shopMigrated = false; save(); }
+    shopMigrated = false;
     if (migrated) {
       save();
       try { if (localStorage.getItem(KEY) && window.NativeHttp.migrationDone) window.NativeHttp.migrationDone(); } catch (e) { /* tenta de novo na próxima abertura */ }
@@ -262,7 +273,6 @@
   const TABS = [
     { key: 'agenda', label: 'Agenda', icon: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/>' },
     { key: 'pratos', label: 'Pratos', icon: '<path d="M4 11a8 8 0 0 0 16 0z"/><path d="M12 3v3M2.5 11h19"/>' },
-    { key: 'compras', label: 'Compras', icon: '<path d="M3 4h2.5l2.2 11h10.6L20.5 7H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>' },
     { key: 'receitas', label: 'Receitas', icon: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>' },
     { key: 'cadastro', label: 'Cadastro', icon: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>' }
   ];
@@ -336,7 +346,7 @@
     const desk = isDesk();
     if (state.kid !== 'all' && !kid(state.kid)) state.kid = 'all';
     if (!TABS.some(t => t.key === state.view)) state.view = 'agenda';
-    const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', compras: 'Lista de Compras', receitas: 'Receitas', cadastro: 'Cadastro' };
+    const titles = { agenda: state.agendaMode === 'semana' ? 'Cardápio da Semana' : 'Cardápio do Dia', pratos: 'Pratos', receitas: 'Receitas', cadastro: 'Cadastro' };
     app.innerHTML = `
       <header class="top">${desk ? '<p class="desk-mod">Comelança</p>' : modSwitchHTML()}<h1 class="title-outline">${titles[state.view]}</h1><button class="sync-dot" id="syncDot" aria-label="Sincronização"></button></header>
       <main id="main" class="view-${state.view}"></main>
@@ -345,7 +355,7 @@
     $('#syncDot', app).onclick = () => go('cadastro');
     bindModSwitch(app);
     updateSyncDot();
-    ({ agenda: renderAgenda, pratos: renderDishes, compras: renderShopping, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
+    ({ agenda: renderAgenda, pratos: renderDishes, receitas: () => window.Recipes.render($('#main'), API), cadastro: renderCadastro })[state.view]();
   }
 
   function renderGov(app) {
@@ -891,10 +901,9 @@
     if (k.age !== '' && k.age != null) return `${k.age} anos — cadastre a data de nascimento`;
     return 'Data de nascimento não informada';
   }
-  // ---------- Lista de compras ----------
-  const shopTask = () => window.Gov ? db.gov.tasks.find(t => t.shop && t.active) : null;
-  // Ingredientes dos pratos planejados de hoje até daqui a 6 dias
-  function weekIngredients() {
+  // ---------- Ingredientes do cardápio (para as listas de compras do Governança) ----------
+  // Ingredientes dos pratos planejados de hoje até daqui a 6 dias, menos os que já estão pendentes na lista
+  function weekIngredients(haveNames) {
     const t = today(); const count = new Map();
     for (let i = 0; i < 7; i++) {
       const day = db.plan[addDays(t, i)] || {};
@@ -903,87 +912,9 @@
         d.ingredients.forEach(ing => { const key = norm(ing); if (!key || ['sal', 'agua', 'oleo'].includes(key)) return; const e = count.get(key) || { name: ing, dishes: new Set() }; e.dishes.add(d.name); count.set(key, e); });
       }
     }
-    const have = new Set(db.shopping.filter(x => !x.done).map(x => norm(x.name)));
+    const have = new Set((haveNames || []).map(norm));
     return Array.from(count.entries()).filter(([k]) => !have.has(k)).map(([, e]) => ({ name: e.name, dishes: Array.from(e.dishes) }))
       .sort((a, b) => b.dishes.length - a.dishes.length || a.name.localeCompare(b.name));
-  }
-  function addShopItem(name, qty, source) {
-    name = String(name || '').trim().slice(0, 80); if (!name) return false;
-    const ex = db.shopping.find(x => !x.done && norm(x.name) === norm(name));
-    if (ex) { if (qty) ex.qty = qty; return false; }
-    db.shopping.push({ id: uid('s'), name: name[0].toUpperCase() + name.slice(1), qty: String(qty || '').trim().slice(0, 30), done: false, source: source || 'manual', added: today(), doneAt: null });
-    return true;
-  }
-  function syncShopTask() { // mantém o título da tarefa de compras com o número de itens
-    const t = shopTask(); if (!t) return;
-    const n = db.shopping.filter(x => !x.done).length;
-    t.title = n ? `Fazer as compras (${n} ${n === 1 ? 'item' : 'itens'})` : 'Fazer as compras';
-  }
-  function shopText() {
-    const pend = db.shopping.filter(x => !x.done);
-    return { count: pend.length, preview: pend.slice(0, 4).map(x => x.name).join(', ') + (pend.length > 4 ? '…' : '') };
-  }
-  // Concluir a tarefa de compras no Governança marca os itens como comprados
-  function shopDone() { const td = today(); const ids = []; db.shopping.forEach(x => { if (!x.done) { x.done = true; x.doneAt = td; ids.push(x.id); } }); return ids; }
-  function shopUndo(ids) { db.shopping.forEach(x => { if (ids.includes(x.id)) { x.done = false; x.doneAt = null; } }); syncShopTask(); }
-  function openShopping() { state.module = 'come'; go('compras'); const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left'); }
-
-  function renderShopping() {
-    const m = $('#main');
-    const pend = db.shopping.filter(x => !x.done); const bought = db.shopping.filter(x => x.done);
-    const st = shopTask();
-    const row = x => `<div class="shop-row ${x.done ? 'done' : ''}">
-        <label class="shop-check"><input type="checkbox" data-shop="${esc(x.id)}" ${x.done ? 'checked' : ''}><i></i></label>
-        <span class="shop-name"><b>${esc(x.name)}</b>${x.qty ? ` <small>${esc(x.qty)}</small>` : ''}${x.source === 'cardapio' ? ' <small class="tag">cardápio</small>' : ''}</span>
-        <button class="x" data-del="${esc(x.id)}" aria-label="Remover ${esc(x.name)}">✕</button></div>`;
-    m.innerHTML = `
-      <form class="shop-add" id="shopAdd" autocomplete="off">
-        <input class="pill search" id="shopName" placeholder="Adicionar item (ex.: leite)" enterkeyhint="done" maxlength="80">
-        <input class="pill search shop-qty" id="shopQty" placeholder="Qtd." maxlength="30">
-        <button class="btn btn-pink" type="submit" aria-label="Adicionar">+</button>
-      </form>
-      <button class="btn wide" id="shopWeek">🥕 Ingredientes do cardápio da semana</button>
-      ${window.Gov ? `<section class="card-plain shop-gov ${st ? 'on' : ''}">
-        ${st ? `<b>🏠 Tarefa no Governança: “${esc(st.title)}”</b><p class="muted">Ao concluir a tarefa no Governança, os itens da lista ficam marcados como comprados.</p>
-          <button class="btn wide" id="shopGoTask">Ver no Governança ›</button>`
-          : `<b>🏠 Virar tarefa no Governança</b><p class="muted">Cria a tarefa “Fazer as compras” na pilha de tarefas, com esta lista.</p>
-          <button class="btn btn-pink wide" id="shopToTask" ${pend.length ? '' : 'disabled'}>🛒 Virar tarefa no Governança</button>`}
-      </section>` : ''}
-      <h3 class="shop-h">Para comprar <small class="muted">(${pend.length})</small></h3>
-      <div class="shop-list">${pend.map(row).join('') || '<p class="muted center">A lista está vazia. Adicione itens acima.</p>'}</div>
-      ${bought.length ? `<h3 class="shop-h">Comprados <small class="muted">(${bought.length})</small></h3><div class="shop-list">${bought.map(row).join('')}</div>
-        <div class="actions"><button class="btn" id="shopClear">🧹 Limpar comprados</button></div>` : ''}
-      ${pend.length ? '<div class="actions"><button class="btn" id="shopShare">📋 Compartilhar lista</button></div>' : ''}`;
-    $('#shopAdd', m).onsubmit = e => {
-      e.preventDefault();
-      const nm = $('#shopName', m).value; if (!nm.trim()) return toast('Digite um item');
-      const ok = addShopItem(nm, $('#shopQty', m).value, 'manual');
-      syncShopTask(); save(); render(); toast(ok ? 'Item adicionado' : 'Esse item já está na lista');
-      setTimeout(() => { const i = $('#shopName'); if (i) i.focus(); }, 50);
-    };
-    $$('[data-shop]', m).forEach(c => c.onchange = () => { const x = db.shopping.find(y => y.id === c.dataset.shop); if (!x) return; x.done = c.checked; x.doneAt = c.checked ? today() : null; syncShopTask(); save(); render(); });
-    $$('[data-del]', m).forEach(b => b.onclick = () => { db.shopping = db.shopping.filter(y => y.id !== b.dataset.del); syncShopTask(); save(); render(); });
-    const cl = $('#shopClear', m); if (cl) cl.onclick = () => { db.shopping = db.shopping.filter(y => !y.done); save(); render(); toast('Comprados removidos da lista'); };
-    const sh = $('#shopShare', m); if (sh) sh.onclick = () => shareText('Lista de compras\n' + pend.map(x => `• ${x.name}${x.qty ? ' — ' + x.qty : ''}`).join('\n'));
-    const tt = $('#shopToTask', m); if (tt) tt.onclick = () => {
-      const td = today();
-      db.gov.tasks.push({ id: uid('t'), title: 'Fazer as compras', icon: '🛒', cat: 'compras', who: 'ambos', repeat: { type: 'none' }, due: td, active: true, urgent: false, meal: null, notes: '', created: td, source: 'lista', shop: true });
-      syncShopTask(); save(); render(); toast('Tarefa criada no Governança 🛒');
-    };
-    const gt = $('#shopGoTask', m); if (gt) gt.onclick = () => { switchModule('gov', 'right'); };
-    $('#shopWeek', m).onclick = () => {
-      const list = weekIngredients();
-      if (!list.length) return toast(Object.keys(db.plan).length ? 'Os ingredientes do cardápio da semana já estão na lista' : 'Nenhum prato planejado nos próximos 7 dias');
-      const sh2 = openSheet('Ingredientes da semana', `
-        <p class="muted">Ingredientes dos pratos planejados de hoje até ${fmtShort(addDays(today(), 6))}. Desmarque o que já tem em casa.</p>
-        <div class="stack">${list.map((x, i) => `<label class="opt"><input type="checkbox" data-wi="${i}" checked><span>${esc(x.name)} <small class="muted">· ${esc(x.dishes.slice(0, 3).join(', '))}${x.dishes.length > 3 ? '…' : ''}</small></span></label>`).join('')}</div>
-        <div class="sheet-actions sticky-actions"><button class="btn" id="wiNo">Cancelar</button><button class="btn btn-pink" id="wiOk">Adicionar à lista</button></div>`);
-      $('#wiNo', sh2.body).onclick = () => closeSheet();
-      $('#wiOk', sh2.body).onclick = () => {
-        let n = 0; $$('[data-wi]', sh2.body).forEach(c => { if (c.checked && addShopItem(list[+c.dataset.wi].name, '', 'cardapio')) n++; });
-        syncShopTask(); save(); closeSheet(); render(); toast(n ? `${n} ingrediente(s) adicionado(s)` : 'Nada novo para adicionar');
-      };
-    };
   }
 
   function renderCadastro() {
@@ -1393,12 +1324,12 @@
   }
   async function importData(text) {
     let raw, next;
-    try { raw = JSON.parse(text); next = normalize(raw); } catch (e) { return toast('Arquivo ou texto inválido'); }
+    try { raw = JSON.parse(text); next = normalize(raw); shopMigrated = false; } catch (e) { return toast('Arquivo ou texto inválido'); }
     if (!next.dishes.length && !next.children.length && !next.gov.tasks.length) return toast('O backup não tem pratos, crianças nem tarefas');
     // backups antigos não têm tarefas nem lista de compras: mantém as atuais em vez de apagá-las
-    const keptGov = !raw.gov, keptShop = !Array.isArray(raw.shopping);
+    const keptGov = !raw.gov, keptShop = !raw.gov || (!Array.isArray(raw.gov.lists) && !Array.isArray(raw.shopping));
     if (keptGov) next.gov = db.gov;
-    if (keptShop) next.shopping = db.shopping;
+    else if (keptShop) { next.gov.lists = db.gov.lists; next.gov.items = db.gov.items; }
     const synced = window.Sync && window.Sync.state.live;
     const ok = await askConfirm(`Importar ${next.children.length} criança(s), ${next.dishes.length} prato(s), ${Object.keys(next.plan).length} dia(s) de cardápio${keptGov ? '' : ` e ${next.gov.tasks.length} tarefa(s)`}?`,
       `Os dados atuais${synced ? ' — deste aparelho e do outro celular, pela sincronização —' : ''} serão substituídos.${keptGov || keptShop ? ' As tarefas e a lista de compras atuais são mantidas, porque o backup não as tem.' : ''} Dá para desfazer em Cadastro → Importar backup.`, 'Importar');
@@ -1460,6 +1391,7 @@
         <p><b>${SYNC_ICON[st.status] || ''} ${esc(SYNC_LABEL[st.status] || '')}</b></p>
         <p class="muted">Conectado como <b>${esc(st.user.email || '')}</b>. As mudanças aparecem no outro celular em poucos segundos.</p>
         ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ''}
+        ${st.warn ? `<p class="warn">${esc(st.warn)}</p>` : ''}
         <button class="btn wide" id="sOut">Sair desta conta</button></section>`;
   }
   function bindSyncSection(m) {
@@ -1486,6 +1418,7 @@
     try {
       db = normalize(Object.assign({}, next, { meta: db.meta }));
       eatIdx = null;
+      if (shopMigrated) { shopMigrated = false; setTimeout(() => { if (window.Sync) window.Sync.changed(); }, 0); }
       try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
       if (window.Reminders) window.Reminders.refresh();
       if (current) renderPending = true; else render();
@@ -1542,7 +1475,7 @@
     const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left');
     setTimeout(() => { const el = $('.meal-' + slotKey + '.meal'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120);
   }
-  const GAPI = { get db() { return db; }, save, render, openAccount() { state.module = 'come'; go('cadastro'); }, signedIn: () => !!syncState().user, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, shopUndo, openShopping };
+  const GAPI = { get db() { return db; }, save, render, openAccount() { state.module = 'come'; go('cadastro'); }, signedIn: () => !!syncState().user, toast, openSheet, closeSheet, esc, mealText, openMeal, weekIngredients, norm, shareText, fmtShort, hasPlan: () => Object.keys(db.plan).length > 0 };
 
   // API exposta à aba de receitas
   const API = {

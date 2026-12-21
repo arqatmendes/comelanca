@@ -14,7 +14,7 @@ service cloud.firestore {
       ];
     }
     function colecaoDoApp(col) {
-      return col in ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop'];
+      return col in ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop', 'lists'];
     }
     // documento razoável: um mapa com poucos campos e id curto
     function docValido(id) {

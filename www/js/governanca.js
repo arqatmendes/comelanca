@@ -59,8 +59,7 @@
       out.tasks.push({
         id: t.id, title, icon: window.LembrancaRules.clip(str(t.icon, 32), 4) || '✅', cat: CATS[t.cat] ? t.cat : 'outros', who: ['ele', 'ela', 'ambos'].includes(t.who) ? t.who : 'ambos',
         repeat: normRepeat(t.repeat), due: isDate(t.due) ? t.due : null, active: t.active !== false, urgent: t.urgent === true,
-        meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30),
-        shop: t.shop === true
+        meal: SLOT_LABEL[t.meal] ? t.meal : null, notes: str(t.notes, 300), created: isDate(t.created) ? t.created : today(), source: str(t.source, 30)
       });
     }
     const dids = new Set();
@@ -72,6 +71,23 @@
         shopIds: arr(d.shopIds).filter(okId).slice(0, 300) });
     }
     out.done.sort((a, b) => (a.at < b.at ? -1 : 1));
+    // Listas de compras (qualquer tipo de item) e seus itens; cada lista pode estar vinculada a uma tarefa
+    out.lists = []; out.items = [];
+    const lids = new Set();
+    for (const l of arr(g.lists)) {
+      if (!l || typeof l !== 'object' || !okId(l.id) || lids.has(l.id)) continue;
+      const name = str(l.name, 60).trim(); if (!name) continue;
+      lids.add(l.id);
+      out.lists.push({ id: l.id, name, icon: window.LembrancaRules.clip(str(l.icon, 32), 4) || '🛒', taskId: okId(l.taskId) ? l.taskId : '', created: isDate(l.created) ? l.created : today() });
+    }
+    const iids = new Set();
+    for (const it of arr(g.items)) {
+      if (!it || typeof it !== 'object' || !okId(it.id) || iids.has(it.id) || !lids.has(it.list)) continue;
+      const name = str(it.name, 80).trim(); if (!name) continue;
+      iids.add(it.id);
+      out.items.push({ id: it.id, list: it.list, name, qty: str(it.qty, 30).trim(), done: it.done === true, doneAt: isDate(it.doneAt) ? it.doneAt : null,
+        added: isDate(it.added) ? it.added : today(), source: it.source === 'cardapio' ? 'cardapio' : 'manual' });
+    }
     return out;
   }
 
@@ -150,22 +166,23 @@
 
   // ---------- Módulo (telas) ----------
   let A = null;              // API do app (db, save, render, openSheet...)
-  const st = { view: 'tarefas', period: 'dia', showLater: false, busy: false };
+  const st = { view: 'tarefas', period: 'dia', showLater: false, busy: false, list: null };
   const TABS = [
     { key: 'tarefas', label: 'Tarefas', icon: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>' },
+    { key: 'compras', label: 'Compras', icon: '<path d="M3 4h2.5l2.2 11h10.6L20.5 7H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>' },
     { key: 'feitas', label: 'Concluídas', icon: '<path d="M5 18h14M6 14h12M7 10h10"/><path d="M9 6h6"/>' },
     { key: 'gestao', label: 'Gestão', icon: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M5.2 18.8l2.1-2.1M16.7 7.3l2.1-2.1"/>' }
   ];
-  const TITLES = { tarefas: 'Tarefas', feitas: 'Concluídas', gestao: 'Gestão' };
+  const TITLES = { tarefas: 'Tarefas', compras: 'Compras', feitas: 'Concluídas', gestao: 'Gestão' };
   const G = () => A.db.gov;
   const pname = who => who === 'ambos' ? 'Ambos' : (G().people[who] || {}).name || (who === 'ele' ? 'André' : 'Fernanda');
   const badge = who => `<span class="g-badge b-${who}">${who === 'ele' ? 'Ele ♂' : who === 'ela' ? 'Ela ♀' : 'Ambos'}</span>`;
   const e = s => A.esc(s);
 
-  function go(view) { st.view = view; A.render(); window.scrollTo(0, 0); const pg = document.getElementById('paneGov'); if (pg) pg.scrollTop = 0; }
+  function go(view, listId) { st.view = view; st.list = listId || null; A.render(); window.scrollTo(0, 0); const pg = document.getElementById('paneGov'); if (pg) pg.scrollTop = 0; }
 
   function render(main) {
-    ({ tarefas: renderTasks, feitas: renderDone, gestao: renderManage })[st.view](main);
+    ({ tarefas: renderTasks, compras: renderShop, feitas: renderDone, gestao: renderManage })[st.view](main);
   }
 
   // ----- Tarefas -----
@@ -192,12 +209,12 @@
         ${st.showLater ? `<div class="g-stack later">${later.map(x => card(x.t, x.lv, td)).join('')}</div>` : ''}` : ''}
       ${g.tasks.length ? '<button class="fab g-fab" id="gAdd" aria-label="Nova tarefa">+</button>' : ''}`;
     $$('.g-card', m).forEach(c => c.onclick = ev => {
-      if (ev.target.closest('[data-meal]') || ev.target.closest('[data-shoplist]')) return;
+      if (ev.target.closest('[data-meal]') || ev.target.closest('[data-list]')) return;
       if (ev.target.closest('[data-edit]')) { editTask(c.dataset.id); return; }
       askWho(c.dataset.id, c);
     });
     $$('[data-meal]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); const t = byId(b.dataset.meal); if (t) A.openMeal(today(), t.meal); });
-    $$('[data-shoplist]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); A.openShopping(); });
+    $$('[data-list]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); go('compras', b.dataset.list); });
     const gl = $('#gLater', m); if (gl) gl.onclick = () => { st.showLater = !st.showLater; A.render(); };
     const gs = $('#gSuggest', m); if (gs) gs.onclick = () => openSuggestions();
     const gli = $('#gLogin', m); if (gli) gli.onclick = () => A.openAccount();
@@ -213,7 +230,7 @@
       <div class="g-title"><span class="g-ico">${e(t.icon)}</span>${e(t.title)}</div>
       <div class="g-meta"><span>${t.repeat.type === 'none' ? '• Única' : '↻ ' + e(repeatLabel(t.repeat))}</span>${badge(t.who)}</div>
       ${t.meal ? `<button class="g-meal" data-meal="${e(t.id)}">🍽️ ${e(SLOT_LABEL[t.meal])}: ${e(meal || 'nada planejado')} <b>Ver no Comelança ›</b></button>` : ''}
-      ${t.shop ? (() => { const sh = A.shopText(); return `<button class="g-meal" data-shoplist="1">🛒 ${sh.count ? `${sh.count} ${sh.count === 1 ? 'item' : 'itens'}: ${e(sh.preview)}` : 'lista vazia'} <b>Ver lista ›</b></button>`; })() : ''}
+      ${listsOf(t.id).map(l => { const p = pendingOf(l.id); return `<button class="g-meal g-listlink" data-list="${e(l.id)}">${e(l.icon)} ${e(l.name)}: ${p.length ? `${p.length} ${p.length === 1 ? 'item' : 'itens'} — ${e(preview(p))}` : 'nada pendente'} <b>Ver lista ›</b></button>`; }).join('')}
     </div>`;
   }
   // ---------- Lembrete diário (cada aparelho liga o seu) ----------
@@ -263,7 +280,9 @@
       if (!t) { A.toast('Esta tarefa foi removida no outro aparelho'); A.render(); return; }
       const td = today();
       const rec = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon, cat: t.cat, by: who, at: new Date().toISOString(), date: td, prevDue: t.due, prevActive: t.active, prevUrgent: t.urgent === true };
-      if (t.shop) { rec.shopIds = A.shopDone(); }
+      const bought = [];
+      listsOf(t.id).forEach(l => pendingOf(l.id).forEach(x => { x.done = true; x.doneAt = td; bought.push(x.id); }));
+      if (bought.length) rec.shopIds = bought;
       G().done.push(rec);
       if (t.repeat.type === 'none') { t.active = false; t.urgent = false; }
       else { t.due = R.dueAfterDone(t.repeat, t.due, td); t.urgent = false; }
@@ -324,9 +343,246 @@
     const t = byId(d.taskId);
     const later = g.done.filter(x => x.taskId === d.taskId && x.at > d.at).length;
     if (t && !later) { t.due = d.prevDue; t.active = d.prevActive; t.urgent = d.prevUrgent === true; }
-    if (d.shopIds && d.shopIds.length) A.shopUndo(d.shopIds);
+    if (d.shopIds && d.shopIds.length) { const ids = new Set(d.shopIds); (G().items || []).forEach(x => { if (ids.has(x.id)) { x.done = false; x.doneAt = null; } }); }
     G().done = G().done.filter(x => x.id !== id);
     A.save(); A.render(); A.toast('Conclusão desfeita');
+  }
+
+  // ----- Compras: listas (de qualquer coisa) que podem ser vinculadas a uma tarefa -----
+  const LIST_ICONS = ['🛒', '🥦', '🍎', '🥩', '🍞', '💊', '🧴', '🧻', '🧽', '🏠', '🔧', '💡', '🎁', '🧸', '👕', '🎒', '🐶', '📦', '✏️', '🎉'];
+  const listById = id => (G().lists || []).find(l => l.id === id);
+  const itemsOf = listId => (G().items || []).filter(x => x.list === listId);
+  const pendingOf = listId => itemsOf(listId).filter(x => !x.done);
+  const listsOf = taskId => (G().lists || []).filter(l => l.taskId && l.taskId === taskId);
+  const preview = items => items.slice(0, 4).map(x => x.name).join(', ') + (items.length > 4 ? '…' : '');
+  const nItens = n => `${n} ${n === 1 ? 'item' : 'itens'}`;
+  const dueFull = (t, td) => { const l = dueLabel(t, td); return t.due && (l === 'hoje' || l === 'amanhã' || l.startsWith('atrasada')) ? `${l} (${fmtShort(t.due)})` : l; };
+  function linkedTaskHTML(l, td) {
+    const t = l.taskId ? byId(l.taskId) : null;
+    if (t && t.active) return `<button class="g-link" data-task="${e(t.id)}"><span class="g-pill p-${level(t, td)}">📅 ${e(dueFull(t, td))}</span><span class="g-link-t">${e(t.icon)} ${e(t.title)}</span><b>›</b></button>`;
+    return `${t ? `<p class="muted g-link-old">✔ “${e(t.title)}” já foi concluída.</p>` : ''}<button class="btn g-link-btn" data-link="${e(l.id)}">🔗 Vincular a uma tarefa</button>`;
+  }
+  function renderShop(m) {
+    const l = st.list && listById(st.list);
+    if (l) return renderList(m, l);
+    st.list = null;
+    const td = today(); const lists = G().lists || [];
+    m.innerHTML = `
+      <p class="muted g-shop-intro">Listas de compras de qualquer coisa — mercado, farmácia, casa, escola. Vincule uma lista a uma tarefa: a data aparece aqui e a lista aparece no card da tarefa.</p>
+      ${lists.length ? `<div class="g-lists">${lists.map(x => {
+        const p = pendingOf(x.id); const all = itemsOf(x.id).length;
+        return `<div class="g-lcard" data-open="${e(x.id)}" role="button" tabindex="0" aria-label="Abrir a lista ${e(x.name)}">
+          <div class="g-lc-top"><span class="g-ico">${e(x.icon)}</span><b>${e(x.name)}</b><span class="g-lc-n">${p.length ? nItens(p.length) : all ? 'tudo comprado ✔' : 'vazia'}</span></div>
+          ${p.length ? `<p class="g-lc-prev">${e(preview(p))}</p>` : ''}
+          ${linkedTaskHTML(x, td)}</div>`;
+      }).join('')}</div>`
+        : `<section class="g-empty"><h3>Nenhuma lista ainda</h3><p class="muted">Crie a primeira lista — por exemplo “Mercado” ou “Farmácia”.</p><button class="btn btn-pink wide" id="lFirst">➕ Criar uma lista</button></section>`}
+      <button class="btn wide g-import" id="lImport">📥 Importar lista (colar texto ou arquivo)</button>
+      ${lists.length ? '<button class="fab g-fab" id="lAdd" aria-label="Nova lista">+</button>' : ''}`;
+    $$('.g-lcard', m).forEach(c => {
+      const open = () => go('compras', c.dataset.open);
+      c.onclick = ev => { if (ev.target.closest('[data-link]') || ev.target.closest('[data-task]')) return; open(); };
+      c.onkeydown = ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === c) { ev.preventDefault(); open(); } };
+    });
+    bindLinkButtons(m);
+    const lf = $('#lFirst', m); if (lf) lf.onclick = () => editList(null);
+    $('#lImport', m).onclick = () => openImport(null);
+    const la = $('#lAdd', m); if (la) la.onclick = () => editList(null);
+  }
+  function bindLinkButtons(m) {
+    $$('[data-link]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); openLink(b.dataset.link); });
+    $$('[data-task]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); showTask(b.dataset.task); });
+  }
+  // Vai para a pilha de tarefas e destaca a tarefa
+  function showTask(id) {
+    const t = byId(id); if (!t) return;
+    if (level(t, today()) === 'depois') st.showLater = true;
+    go('tarefas');
+    setTimeout(() => {
+      const c = document.querySelector(`.g-card[data-id="${CSS.escape(id)}"]`);
+      if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600); }
+    }, 80);
+  }
+  function addItem(listId, name, qty, source) {
+    name = String(name || '').trim().slice(0, 80); if (!name) return false;
+    const ex = pendingOf(listId).find(x => A.norm(x.name) === A.norm(name));
+    if (ex) { if (qty) ex.qty = String(qty).trim().slice(0, 30); return false; }
+    G().items.push({ id: uid('i'), list: listId, name: name[0].toUpperCase() + name.slice(1), qty: String(qty || '').trim().slice(0, 30), done: false, doneAt: null, added: today(), source: source || 'manual' });
+    return true;
+  }
+  function renderList(m, l) {
+    const td = today(); const id = l.id;
+    const pend = pendingOf(id); const bought = itemsOf(id).filter(x => x.done);
+    const row = x => `<div class="shop-row ${x.done ? 'done' : ''}">
+        <label class="shop-check"><input type="checkbox" data-item="${e(x.id)}" ${x.done ? 'checked' : ''} aria-label="${x.done ? 'Desmarcar' : 'Marcar'} ${e(x.name)}"><i></i></label>
+        <span class="shop-name"><b>${e(x.name)}</b>${x.qty ? ` <small>${e(x.qty)}</small>` : ''}${x.source === 'cardapio' ? ' <small class="tag">cardápio</small>' : ''}</span>
+        <button class="x" data-del="${e(x.id)}" aria-label="Remover ${e(x.name)}">✕</button></div>`;
+    m.innerHTML = `
+      <button class="g-back" id="lBack">‹ Todas as listas</button>
+      <div class="g-lhead"><span class="g-ico">${e(l.icon)}</span><h2>${e(l.name)}</h2><button class="g-edit" id="lEdit" aria-label="Renomear lista">✎</button></div>
+      <section class="g-box g-linkbox"><h3>🔗 Tarefa vinculada</h3>${linkedTaskHTML(l, td)}
+        ${l.taskId && byId(l.taskId) && byId(l.taskId).active ? `<p class="muted">Ao concluir a tarefa, os itens pendentes ficam marcados como comprados.</p><div class="g-link-acts"><button class="btn" data-link="${e(id)}">Trocar tarefa</button><button class="btn" id="lUnlink">Desvincular</button></div>` : ''}</section>
+      <form class="shop-add" id="lAddItem" autocomplete="off">
+        <input class="pill search" id="lName" placeholder="Adicionar item (ex.: leite, pilhas)" enterkeyhint="done" maxlength="80" aria-label="Item">
+        <input class="pill search shop-qty" id="lQty" placeholder="Qtd." maxlength="30" aria-label="Quantidade">
+        <button class="btn btn-pink" type="submit" aria-label="Adicionar">+</button>
+      </form>
+      <div class="g-list-tools"><button class="btn" id="lImp">📥 Importar itens</button>${A.hasPlan() ? '<button class="btn" id="lWeek">🥕 Do cardápio</button>' : ''}</div>
+      <h3 class="shop-h">Para comprar <small class="muted">(${pend.length})</small></h3>
+      <div class="shop-list">${pend.map(row).join('') || '<p class="muted center">Nada pendente. Adicione itens acima.</p>'}</div>
+      ${bought.length ? `<h3 class="shop-h">Comprados <small class="muted">(${bought.length})</small></h3><div class="shop-list">${bought.map(row).join('')}</div>` : ''}
+      <div class="actions">${pend.length ? '<button class="btn" id="lShare">📋 Compartilhar</button>' : ''}${bought.length ? '<button class="btn" id="lClear">🧹 Limpar comprados</button>' : ''}<button class="btn btn-danger" id="lDel">Excluir lista</button></div>`;
+    bindLinkButtons(m);
+    $('#lBack', m).onclick = () => go('compras');
+    $('#lEdit', m).onclick = () => editList(id);
+    $('#lImp', m).onclick = () => openImport(id);
+    const un = $('#lUnlink', m); if (un) un.onclick = () => { const x = listById(id); if (!x) return; x.taskId = ''; A.save(); A.render(); A.toast('Lista desvinculada'); };
+    $('#lAddItem', m).onsubmit = ev => {
+      ev.preventDefault();
+      const nm = $('#lName', m).value; if (!nm.trim()) return A.toast('Digite um item');
+      if (!listById(id)) return A.render();
+      const ok = addItem(id, nm, $('#lQty', m).value, 'manual');
+      A.save(); A.render(); A.toast(ok ? 'Item adicionado' : 'Esse item já está na lista');
+      setTimeout(() => { const i = document.getElementById('lName'); if (i) i.focus(); }, 50);
+    };
+    $$('[data-item]', m).forEach(c => c.onchange = () => { const x = (G().items || []).find(y => y.id === c.dataset.item); if (!x) return; x.done = c.checked; x.doneAt = c.checked ? today() : null; A.save(); A.render(); });
+    $$('[data-del]', m).forEach(b => b.onclick = () => { G().items = G().items.filter(y => y.id !== b.dataset.del); A.save(); A.render(); });
+    const cl = $('#lClear', m); if (cl) cl.onclick = () => { G().items = G().items.filter(y => !(y.list === id && y.done)); A.save(); A.render(); A.toast('Comprados removidos da lista'); };
+    const sh = $('#lShare', m); if (sh) sh.onclick = () => A.shareText(`${l.icon} ${l.name}\n` + pendingOf(id).map(x => `• ${x.name}${x.qty ? ' — ' + x.qty : ''}`).join('\n'));
+    $('#lDel', m).onclick = async () => {
+      if (!(await window.__askConfirm(`Excluir a lista “${l.name}”?`, `${nItens(itemsOf(id).length)} serão apagados. A tarefa vinculada continua existindo.`, 'Excluir', true))) return;
+      G().lists = G().lists.filter(x => x.id !== id); G().items = G().items.filter(x => x.list !== id);
+      A.save(); go('compras'); A.toast('Lista excluída');
+    };
+    const wk = $('#lWeek', m); if (wk) wk.onclick = () => {
+      const list = A.weekIngredients(pendingOf(id).map(x => x.name));
+      if (!list.length) return A.toast('Os ingredientes do cardápio da semana já estão na lista (ou não há pratos planejados)');
+      const s2 = A.openSheet('Ingredientes da semana', `
+        <p class="muted">Ingredientes dos pratos planejados de hoje até ${fmtShort(addDays(today(), 6))}. Desmarque o que já tem em casa.</p>
+        <div class="stack">${list.map((x, i) => `<label class="opt"><input type="checkbox" data-wi="${i}" checked><span>${e(x.name)} <small class="muted">· ${e(x.dishes.slice(0, 3).join(', '))}${x.dishes.length > 3 ? '…' : ''}</small></span></label>`).join('')}</div>
+        <div class="sheet-actions sticky-actions"><button class="btn" id="wiNo">Cancelar</button><button class="btn btn-pink" id="wiOk">Adicionar à lista</button></div>`, 'g-sheet');
+      $('#wiNo', s2.body).onclick = () => A.closeSheet();
+      $('#wiOk', s2.body).onclick = () => {
+        if (!listById(id)) { A.closeSheet(); return A.render(); }
+        let n = 0; $$('[data-wi]', s2.body).forEach(c => { if (c.checked && addItem(id, list[+c.dataset.wi].name, '', 'cardapio')) n++; });
+        A.save(); A.closeSheet(); A.render(); A.toast(n ? `${n} ingrediente(s) adicionado(s)` : 'Nada novo para adicionar');
+      };
+    };
+  }
+  // Importar lista: texto colado de outro app (WhatsApp, Keep, Notas…) ou arquivo .txt/.csv
+  const BULLET = /^(?:-\s*\[[ xX✓]\]|\[[ xX✓]?\]|[-*•·◦▪●○■□☐☑✓✔✅❌]|\d{1,3}[.)-](?!\d))\s*/;
+  const DONE_MARK = /^(?:-\s*)?\[[xX✓]\]|^[☑✓✔✅■]/;
+  function parseItems(text, isCsv) {
+    let lines = String(text || '').replace(/\r/g, '').replace(/\u00a0/g, ' ').split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length === 1 && /[,;]/.test(lines[0])) lines = lines[0].split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    let title = '';
+    // primeira linha sem marcador seguida de linhas com marcador = nome da lista (como o “Compartilhar” do próprio app)
+    if (lines.length > 1 && !BULLET.test(lines[0]) && lines.slice(1).some(l => BULLET.test(l))) title = lines.shift().replace(/^[^\p{L}\p{N}]+/u, '').replace(/[:：]\s*$/, '').trim().slice(0, 60);
+    const items = [];
+    lines.forEach((l, i) => {
+      let name = l, qty = '';
+      if (isCsv) {
+        const cols = l.split(l.includes(';') ? ';' : ',').map(c => c.trim().replace(/^"|"$/g, ''));
+        if (i === 0 && ['item', 'itens', 'nome', 'produto', 'produtos', 'descricao'].includes(A.norm(cols[0]))) return;
+        name = cols[0]; qty = cols[1] || '';
+      }
+      const done = DONE_MARK.test(name);
+      for (let k = 0; k < 2; k++) name = name.replace(BULLET, '');
+      name = name.replace(/~~/g, '').trim();
+      let m;
+      if (!qty && (m = name.match(/^(.*?)\s+[—–-]\s+(.{1,30})$/))) { name = m[1]; qty = m[2]; }
+      else if (!qty && (m = name.match(/^(.*?)\s*\(([^)]{1,30})\)$/))) { name = m[1]; qty = m[2]; }
+      else if (!qty && (m = name.match(/^(\d+(?:[.,]\d+)?\s*(?:x|un|und|kg|g|l|ml|pct|pcts|cx|dz|lata|latas)?\.?)\s+(.+)$/i))) { qty = m[1]; name = m[2]; }
+      else if (!qty && (m = name.match(/^(.*?)\s*[x×]\s*(\d{1,3})$/i))) { name = m[1]; qty = m[2]; }
+      name = name.replace(/[:：]\s*$/, '').trim();
+      if (name && /[\p{L}\p{N}]/u.test(name)) items.push({ name: name.slice(0, 80), qty: qty.trim().slice(0, 30), done });
+    });
+    return { title, items: items.slice(0, 300) };
+  }
+  function openImport(listId) {
+    const target = listId ? listById(listId) : null;
+    const sh = A.openSheet(target ? `Importar para “${target.name}”` : 'Importar lista de compras', `
+      <p class="muted">Cole o texto copiado de outro aplicativo (WhatsApp, Keep, Notas…) ou escolha um arquivo .txt ou .csv. Um item por linha; marcadores como “•”, “-”, “☐” e “[ ]” são ignorados, e quantidades como “Leite — 2” ou “2 kg arroz” são reconhecidas.</p>
+      ${target ? '' : '<label class="field"><span>Nome da lista</span><input id="imN" placeholder="ex.: Mercado" maxlength="60"></label>'}
+      <label class="field"><span>Itens</span><textarea id="imT" rows="7" placeholder="• Leite — 2\n• Pão\n☐ Pilhas AA"></textarea></label>
+      <label class="btn wide g-file">📄 Escolher arquivo (.txt, .csv)<input type="file" id="imF" accept=".txt,.csv,.md,text/plain,text/csv,text/markdown" hidden></label>
+      <p class="muted" id="imP"></p>
+      <div class="sheet-actions sticky-actions"><button class="btn" id="imNo">Cancelar</button><button class="btn btn-pink" id="imOk">Importar</button></div>`, 'g-sheet');
+    const $s = q => sh.body.querySelector(q);
+    let csv = false;
+    const preview = () => { const r = parseItems($s('#imT').value, csv); const nm = $s('#imN'); if (nm && r.title && !nm.value.trim()) nm.value = r.title; $s('#imP').textContent = r.items.length ? `${nItens(r.items.length)}: ${preview4(r.items)}` : ''; };
+    const preview4 = it => it.slice(0, 5).map(x => x.name + (x.qty ? ` (${x.qty})` : '')).join(', ') + (it.length > 5 ? '…' : '');
+    $s('#imT').addEventListener('input', () => { csv = false; preview(); });
+    $s('#imF').onchange = async ev => {
+      const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      if (f.size > 500000) return A.toast('Arquivo grande demais');
+      csv = /\.csv$/i.test(f.name) || f.type === 'text/csv';
+      $s('#imT').value = await f.text();
+      const nm = $s('#imN'); if (nm && !nm.value.trim()) { const r = parseItems($s('#imT').value, csv); nm.value = (r.title || f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')).trim().slice(0, 60); }
+      preview();
+    };
+    $s('#imNo').onclick = () => A.closeSheet();
+    $s('#imOk').onclick = () => {
+      const r = parseItems($s('#imT').value, csv);
+      if (!r.items.length) return A.toast('Nenhum item encontrado no texto');
+      let L = listId ? listById(listId) : null;
+      if (listId && !L) { A.closeSheet(); return A.render(); }
+      if (!L) {
+        const name = ($s('#imN').value.trim() || r.title || 'Compras').slice(0, 60);
+        L = (G().lists || []).find(x => A.norm(x.name) === A.norm(name));
+        if (!L) { L = { id: uid('L'), name, icon: '🛒', taskId: '', created: today() }; G().lists.push(L); }
+      }
+      let n = 0;
+      r.items.forEach(x => {
+        if (addItem(L.id, x.name, x.qty, 'manual')) { n++; if (x.done) { const it = G().items[G().items.length - 1]; it.done = true; it.doneAt = today(); } }
+      });
+      A.save(); A.closeSheet(); go('compras', L.id);
+      A.toast(n ? `📥 ${nItens(n)} importado${n === 1 ? '' : 's'} para “${L.name}”` : 'Todos os itens já estavam na lista');
+    };
+  }
+  // para os testes
+  window.__parseShopText = (t, c) => parseItems(t, c);
+
+  // Nova lista (nome, ícone e itens iniciais) ou renomear
+  function editList(id) {
+    const cur = id ? listById(id) : null; if (id && !cur) return;
+    const icon = cur ? cur.icon : '🛒';
+    const sh = A.openSheet(cur ? 'Editar lista' : 'Nova lista de compras', `
+      <label class="field"><span>Nome da lista</span><input id="lN" value="${e(cur ? cur.name : '')}" placeholder="ex.: Mercado, Farmácia, Material escolar" maxlength="60"></label>
+      <div class="field"><span>Ícone</span><div class="g-icons">${LIST_ICONS.map(i => `<label><input type="radio" name="li" value="${i}" ${icon === i ? 'checked' : ''}><i>${i}</i></label>`).join('')}</div></div>
+      ${cur ? '' : '<label class="field"><span>Itens (opcional, um por linha)</span><textarea id="lI" rows="4" placeholder="Leite\nPão\nPilhas AA"></textarea></label>'}
+      <div class="sheet-actions"><button class="btn btn-pink" id="lSave">${cur ? 'Salvar' : 'Criar lista'}</button></div>`, 'g-sheet');
+    const $s = q => sh.body.querySelector(q);
+    $s('#lSave').onclick = () => {
+      const name = $s('#lN').value.trim().slice(0, 60); if (!name) return A.toast('Dê um nome para a lista');
+      const ic = (sh.body.querySelector('input[name=li]:checked') || {}).value || '🛒';
+      if (cur) { const x = listById(id); if (x) { x.name = name; x.icon = ic; } A.save(); A.closeSheet(); A.render(); A.toast('Lista salva'); return; }
+      const nl = { id: uid('L'), name, icon: ic, taskId: '', created: today() };
+      G().lists.push(nl);
+      let n = 0; $s('#lI').value.split(/\n/).forEach(line => { if (addItem(nl.id, line, '', 'manual')) n++; });
+      A.save(); A.closeSheet(); go('compras', nl.id); A.toast(`Lista criada${n ? ` com ${nItens(n)}` : ''} ✅`);
+    };
+    setTimeout(() => { const i = $s('#lN'); if (i && !cur) i.focus(); }, 60);
+  }
+  // Vincular: escolher uma tarefa ativa ou criar uma nova para a lista
+  function openLink(listId) {
+    const l = listById(listId); if (!l) return;
+    const td = today();
+    const tasks = G().tasks.filter(t => t.active).slice().sort((a, b) => ((b.cat === 'compras') - (a.cat === 'compras')) || ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) || a.title.localeCompare(b.title));
+    const sh = A.openSheet(`Vincular “${l.name}”`, `
+      <p class="muted">Escolha a tarefa. A lista aparece no card da tarefa e, ao concluí-la, os itens pendentes ficam marcados como comprados.</p>
+      <button class="btn btn-pink wide" id="lkNew">➕ Criar tarefa nova para esta lista</button>
+      <div class="g-pick">${tasks.map(t => `<button class="g-row ${l.taskId === t.id ? 'on' : ''}" data-pick="${e(t.id)}"><span class="g-ico">${e(t.icon)}</span><span class="g-dt"><b>${e(t.title)}</b><small>📅 ${e(dueFull(t, td))} · ${t.repeat.type === 'none' ? 'única' : '↻ ' + e(repeatLabel(t.repeat))}</small></span>${l.taskId === t.id ? '<span class="g-badge">vinculada</span>' : ''}</button>`).join('') || '<p class="muted center">Nenhuma tarefa ativa. Crie uma acima.</p>'}</div>`, 'g-sheet');
+    $$('[data-pick]', sh.body).forEach(b => b.onclick = () => {
+      const x = listById(listId); const t = byId(b.dataset.pick); if (!x || !t) return A.closeSheet();
+      x.taskId = t.id; A.save(); A.closeSheet(); A.render(); A.toast(`🔗 “${x.name}” vinculada a “${t.title}”`);
+    });
+    $('#lkNew', sh.body).onclick = () => {
+      A.closeSheet();
+      setTimeout(() => editTask(null, { title: `Comprar: ${l.name}`.slice(0, 100), icon: ICONS.includes(l.icon) ? l.icon : '🛒', cat: 'compras', due: td }, t => {
+        const x = listById(listId); if (x) x.taskId = t.id;
+      }), 50);
+    };
   }
 
   // ----- Gestão -----
@@ -359,7 +615,7 @@
     });
   }
 
-  function editTask(id, preset) {
+  function editTask(id, preset, onSaved) {
     const isNew = !id;
     const g = G(); const td = today();
     const t = id ? JSON.parse(JSON.stringify(byId(id))) : Object.assign({ id: uid('t'), title: '', icon: '🧹', cat: 'limpeza', who: 'ambos', repeat: { type: 'none' }, due: td, active: true, urgent: false, meal: null, notes: '', created: td }, preset || {});
@@ -415,12 +671,13 @@
       const pa = $s('#tA'); if (pa) { const wasActive = t.active; t.active = !pa.checked; if (!wasActive && t.active && t.repeat.type !== 'none' && (!t.due || t.due < td)) t.due = td; }
       const gg = G(); const ti = gg.tasks.findIndex(x => x.id === t.id);
       if (isNew || ti < 0) gg.tasks.push(t); else gg.tasks[ti] = t;
+      if (onSaved) onSaved(t);
       A.save(); A.closeSheet(); A.render(); A.toast(isNew ? 'Tarefa criada ✅' : 'Tarefa salva');
     };
     const del = $s('#tDel');
     if (del) del.onclick = async () => {
       if (!(await window.__askConfirm(`Excluir “${t.title}”?`, 'O histórico de conclusões continua guardado.', 'Excluir', true))) return;
-      G().tasks = G().tasks.filter(x => x.id !== t.id); A.save(); A.closeSheet(); A.render();
+      G().tasks = G().tasks.filter(x => x.id !== t.id); G().lists.forEach(l => { if (l.taskId === t.id) l.taskId = ''; }); A.save(); A.closeSheet(); A.render();
     };
   }
 
@@ -452,6 +709,6 @@
     get view() { return st.view; },
     title() { return TITLES[st.view]; },
     go, render,
-    back() { if (st.view !== 'tarefas') { go('tarefas'); return true; } return false; }
+    back() { if (st.view === 'compras' && st.list) { go('compras'); return true; } if (st.view !== 'tarefas') { go('tarefas'); return true; } return false; }
   };
 })();

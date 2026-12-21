@@ -14,7 +14,7 @@ export interface Env {
 }
 
 export const HOUSE = 'principal';
-export const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop'] as const;
+export const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop', 'lists'] as const;
 export type Col = (typeof COLS)[number];
 export type Doc = Record<string, any>;
 export type Data = Record<Col, Map<string, Doc>> & { times: Map<string, string> };
@@ -102,7 +102,7 @@ export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<D
   for (const c of COLS) out[c] = new Map();
   await Promise.all(cols.map(async col => {
     let page = '';
-    do {
+    try { do {
       const j = await api(env, `${docsBase(env)}/households/${HOUSE}/${col}?pageSize=300${page ? '&pageToken=' + encodeURIComponent(page) : ''}`);
       for (const d of j.documents || []) {
         const id = String(d.name).split('/').pop() as string;
@@ -112,7 +112,11 @@ export async function loadCols(env: Env, cols: readonly Col[] = COLS): Promise<D
         if (d.updateTime) out.times.set(`${col}/${id}`, d.updateTime);
       }
       page = j.nextPageToken || '';
-    } while (page);
+    } while (page); } catch (e) {
+      // coleção nova ainda não liberada nas regras do Firestore: segue sem ela
+      if (col === 'lists' && /403|PERMISSION|permiss/i.test(String((e as any)?.message || e))) { out[col] = new Map(); return; }
+      throw e;
+    }
   }));
   return out;
 }

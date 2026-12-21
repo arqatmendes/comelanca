@@ -13,6 +13,7 @@ const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25'];
 const INSTRUCTIONS = `Lembrança é o app da família para tarefas da casa (Governança) e cardápio das crianças (Comelança), sincronizado entre os celulares do casal.
 - Tarefas: use ver_tarefas para ver o que está pendente (URGENTE, HOJE, SEMANA) e obter ids; concluir_tarefa registra quem fez (só as duas pessoas cadastradas).
 - Cardápio: ver_cardapio mostra o que está planejado em casa e o que as crianças comem na escola; definir_refeicao só aceita pratos cadastrados (ver_pratos).
+- Compras: as listas de compras ficam no Governança (ver_lista_compras, criar_lista, adicionar_compras, marcar_comprado). Cada lista pode ser vinculada a uma tarefa (vincular_lista); ao concluir a tarefa, os itens pendentes da lista ficam comprados.
 - Antes de sugerir comida, consulte ver_familia (alergias) e ver_pratos (o que as crianças gostam e há quanto tempo não comem).
 - As datas estão no fuso de São Paulo (AAAA-MM-DD). Responda em português.
 - Peça confirmação antes de excluir tarefas ou substituir refeições já planejadas.`;

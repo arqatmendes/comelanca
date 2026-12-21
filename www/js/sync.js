@@ -15,7 +15,12 @@
 (function () {
   'use strict';
   const HOUSE = 'principal';
-  const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop'];
+  const COLS = ['kids', 'dishes', 'plan', 'school', 'config', 'tasks', 'done', 'shop', 'lists'];
+  // Coleções novas: se as regras do Firestore ainda não as liberam, o resto continua sincronizando
+  // e os dados delas ficam só neste aparelho até a regra ser atualizada.
+  const OPTIONAL = new Set(['lists']);
+  let denied = {};
+  const colOf = k => k.slice(0, k.indexOf('/'));
   const SYNCED_KEY = 'lembranca:syncedUid';
   const BASE_KEY = uid => 'lembranca:syncBase:' + uid;
   const S = { available: false, user: null, status: 'off', error: '', live: false };
@@ -54,12 +59,16 @@
     gov.done.forEach(d => { m['done/' + d.id] = Object.assign({}, d); });
     m['config/gov'] = { people: gov.people || {} };
     (db.shopping || []).forEach((x, i) => { m['shop/' + x.id] = Object.assign({}, x, { _o: i }); });
+    (gov.lists || []).forEach((l, i) => { m['lists/' + l.id] = Object.assign({}, l, { kind: 'list', _o: i }); });
+    (gov.items || []).forEach((x, i) => { m['lists/' + x.id] = Object.assign({}, x, { kind: 'item', _o: i }); });
     return m;
   }
   function dbFromEntities(map, local) {
     const rows = col => Object.keys(map).filter(k => k.startsWith(col + '/')).map(k => [k.slice(col.length + 1), map[k]]);
     const byOrder = (a, b) => ((a[1]._o || 0) - (b[1]._o || 0)) || (a[0] < b[0] ? -1 : 1);
-    const noOrder = o => { const x = Object.assign({}, o); delete x._o; return x; };
+    const noOrder = o => { const x = Object.assign({}, o); delete x._o; delete x.kind; return x; };
+    const lg = local.gov || {};
+    const lrows = rows('lists').sort(byOrder);
     const out = {
       children: rows('kids').sort(byOrder).map(r => noOrder(r[1])),
       dishes: rows('dishes').sort(byOrder).map(r => noOrder(r[1])),
@@ -69,7 +78,9 @@
       gov: {
         people: (map['config/gov'] && map['config/gov'].people) || (local.gov && local.gov.people) || {},
         tasks: rows('tasks').sort(byOrder).map(r => noOrder(r[1])),
-        done: rows('done').map(r => r[1])
+        done: rows('done').map(r => r[1]),
+        lists: denied.lists ? (lg.lists || []) : lrows.filter(r => r[1].kind === 'list').map(r => noOrder(r[1])),
+        items: denied.lists ? (lg.items || []) : lrows.filter(r => r[1].kind === 'item').map(r => noOrder(r[1]))
       },
       shopping: rows('shop').sort(byOrder).map(r => noOrder(r[1]))
     };
@@ -78,7 +89,7 @@
     return out;
   }
   const counts = db => ({ kids: db.children.length, dishes: db.dishes.length, days: Object.keys(db.plan).length, tasks: ((db.gov || {}).tasks || []).length });
-  const isEmpty = db => !db.children.length && !db.dishes.length && !Object.keys(db.plan).length && !Object.keys(db.school).length && !((db.gov || {}).tasks || []).length && !((db.gov || {}).done || []).length && !(db.shopping || []).length;
+  const isEmpty = db => !db.children.length && !db.dishes.length && !Object.keys(db.plan).length && !Object.keys(db.school).length && !((db.gov || {}).tasks || []).length && !((db.gov || {}).done || []).length && !(db.shopping || []).length && (denied.lists || !((db.gov || {}).lists || []).length);
   const ref = key => { const [col, id] = key.split('/'); return FB.doc(fs, 'households', HOUSE, col, id); };
 
   // ---------- envio (só o que mudou neste aparelho desde a base) ----------
@@ -87,8 +98,8 @@
     if (!S.live || !hooks) return;
     const L = entitiesOf(hooks.getDb());
     const ops = [];
-    for (const k in L) { const j = stable(L[k]); if (base[k] !== j && inflight[k] !== j) ops.push({ k, data: L[k], j }); }
-    for (const k in base) if (!(k in L) && !(k in inflight && inflight[k] === null)) ops.push({ k, del: true });
+    for (const k in L) { if (denied[colOf(k)]) continue; const j = stable(L[k]); if (base[k] !== j && inflight[k] !== j) ops.push({ k, data: L[k], j }); }
+    for (const k in base) if (!denied[colOf(k)] && !(k in L) && !(k in inflight && inflight[k] === null)) ops.push({ k, del: true });
     for (let i = 0; i < ops.length; i += 400) {
       const chunk = ops.slice(i, i + 400);
       const batch = FB.writeBatch(fs);
@@ -180,11 +191,19 @@
 
   function start() {
     stop(true);
-    S.live = false; remote = {}; inflight = {}; seenServer = {}; seenAny = {}; base = {};
+    S.live = false; remote = {}; inflight = {}; seenServer = {}; seenAny = {}; base = {}; denied = {}; S.warn = '';
     setStatus('connecting', '');
     unsubs = COLS.map(col => FB.onSnapshot(FB.collection(fs, 'households', HOUSE, col), { includeMetadataChanges: true },
       snap => onSnap(col, snap),
-      err => setStatus('error', err.code === 'permission-denied' ? 'Sem permissão no Firestore — confira as regras de acesso.' : (err.code || err.message))));
+      err => {
+        if (err.code === 'permission-denied' && OPTIONAL.has(col)) {
+          denied[col] = true; seenAny[col] = true; seenServer[col] = true;
+          S.warn = 'As listas de compras ainda não sincronizam entre os celulares: falta liberar “lists” nas regras do Firestore. Por enquanto elas ficam só neste aparelho.';
+          if (S.live) emit(); else maybeFirstLoad();
+          return;
+        }
+        setStatus('error', err.code === 'permission-denied' ? 'Sem permissão no Firestore — confira as regras de acesso.' : (err.code || err.message));
+      }));
   }
   function stop(silent) {
     unsubs.forEach(u => { try { u(); } catch (e) { /* ok */ } }); unsubs = [];
