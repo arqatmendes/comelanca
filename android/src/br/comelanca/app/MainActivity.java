@@ -324,7 +324,14 @@ public class MainActivity extends Activity {
             }});
         }
 
-        /** Entrega (uma única vez) os dados migrados para a nova origem. */
+        /** Chamado pelo app depois de salvar os dados migrados com sucesso. */
+        @JavascriptInterface
+        public void migrationDone() {
+            File f = migrationFile();
+            if (f.exists()) f.delete();
+        }
+
+        /** Entrega os dados migrados para a nova origem (o arquivo fica até migrationDone()). */
         @JavascriptInterface
         public String takeMigration() {
             File f = migrationFile();
@@ -336,8 +343,7 @@ public class MainActivity extends Activity {
                 int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 in.close();
-                f.delete();
-                return new String(out.toByteArray(), "UTF-8");
+                return new String(out.toByteArray(), "UTF-8"); // só é apagado em migrationDone()
             } catch (Exception e) {
                 return "";
             }

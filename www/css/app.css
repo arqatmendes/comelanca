@@ -417,3 +417,17 @@ body.mod-gov {
 .shop-check input { display: none; } .shop-check i { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; }
 .shop-check input:checked + i { background: var(--sage); } .shop-check input:checked + i::after { content: '✓'; font-weight: 900; }
 .tabs .tab { padding-left: 1px; padding-right: 1px; } .tabs .tab span { font-size: .62rem; }
+
+/* Diálogo de confirmação do app */
+.ask-wrap { position: fixed; inset: 0; z-index: 140; background: rgba(30,41,59,.45); display: grid; place-items: center; padding: 20px; animation: fade .15s ease-out; }
+.ask { width: min(100%, 400px); background: var(--bg); border: 2.5px solid var(--line); border-radius: 20px; padding: 16px 16px 10px; box-shadow: 0 6px 0 rgba(0,0,0,.12); }
+.ask h3 { margin: 0 0 6px; font-family: Fredoka, Nunito, sans-serif; font-weight: 600; font-size: 1.2rem; }
+.ask .sheet-actions .btn { min-height: 44px; }
+@keyframes fade { from { opacity: 0; } }
+/* Aviso com botão (Desfazer) e acima dos botões flutuantes */
+#toast { display: flex; align-items: center; gap: 10px; bottom: calc(160px + var(--safe-b)); pointer-events: none; }
+#toast.has-action { pointer-events: auto; }
+.toast-btn { border: 2px solid #fff; background: transparent; color: #fff; border-radius: 999px; padding: 6px 12px; font-weight: 900; text-transform: uppercase; font-size: .8rem; min-height: 36px; }
+/* Pular / adiar no "Quem fez?" */
+.g-skip { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.g-skip .btn { font-size: .78rem; min-height: 44px; }

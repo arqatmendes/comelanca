@@ -76,7 +76,8 @@
       if (!d || typeof d !== 'object' || !okId(d.id) || dids.has(d.id) || !PEOPLE.includes(d.by) || !isDate(d.date)) continue;
       dids.add(d.id);
       out.done.push({ id: d.id, taskId: okId(d.taskId) ? d.taskId : '', title: str(d.title, 100), icon: str(d.icon, 8), cat: CATS[d.cat] ? d.cat : 'outros', by: d.by,
-        at: str(d.at, 40), date: d.date, prevDue: isDate(d.prevDue) ? d.prevDue : null, prevActive: d.prevActive !== false });
+        at: str(d.at, 40), date: d.date, prevDue: isDate(d.prevDue) ? d.prevDue : null, prevActive: d.prevActive !== false, prevUrgent: d.prevUrgent === true,
+        shopIds: arr(d.shopIds).filter(okId).slice(0, 300) });
     }
     out.done.sort((a, b) => (a.at < b.at ? -1 : 1));
     return out;
@@ -267,26 +268,50 @@
     const g = G();
     const sh = A.openSheet('Quem fez?', `
       <p class="g-who-task"><span class="g-ico">${e(t.icon)}</span> ${e(t.title)}</p>
-      <div class="g-who">${PEOPLE.map(p => `<button class="g-who-b who-${p} ${t.who === p ? 'pref' : ''}" data-who="${p}">${mascot(p)}<b>${e(g.people[p].name)}</b>${badge(p)}</button>`).join('')}</div>`, 'g-sheet');
-    $$('[data-who]', sh.body).forEach(b => b.onclick = () => { A.closeSheet(true); complete(t, b.dataset.who, cardEl); });
+      <div class="g-who">${PEOPLE.map(p => `<button class="g-who-b who-${p} ${t.who === p ? 'pref' : ''}" data-who="${p}">${mascot(p)}<b>${e(g.people[p].name)}</b>${badge(p)}</button>`).join('')}</div>
+      <div class="g-skip">${t.repeat.type !== 'none' ? '<button class="btn" data-skip="pular">⏭ Pular desta vez</button>' : ''}<button class="btn" data-skip="adiar">📅 Adiar para amanhã</button></div>`, 'g-sheet');
+    $$('[data-who]', sh.body).forEach(b => b.onclick = () => { A.closeSheet(true); complete(t.id, b.dataset.who, cardEl); });
+    $$('[data-skip]', sh.body).forEach(b => b.onclick = () => { A.closeSheet(); skip(t.id, b.dataset.skip); });
   }
-  async function complete(t, who, cardEl) {
+  // Conclui buscando a tarefa de novo pelo id (os dados podem ter sido atualizados pela sincronização)
+  async function complete(id, who, cardEl) {
     st.busy = true;
-    const td = today(); const now = new Date();
-    const rec = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon, cat: t.cat, by: who, at: now.toISOString(), date: td, prevDue: t.due, prevActive: t.active };
-    if (cardEl && document.body.contains(cardEl)) {
-      cardEl.insertAdjacentHTML('beforeend', ART.stamp); cardEl.classList.add('stamped');
-      await new Promise(r => setTimeout(r, 650));
-    }
-    G().done.push(rec);
-    if (t.shop) { const n = A.shopDone(); if (n) setTimeout(() => A.toast(`🛒 ${n} ${n === 1 ? 'item marcado' : 'itens marcados'} como comprado${n === 1 ? '' : 's'}`), 2300); }
-    if (t.repeat.type === 'none') { t.active = false; t.urgent = false; }
-    else { const base = t.due && t.due > td ? t.due : td; t.due = nextDue(t, base); t.urgent = false; }
-    A.save();
-    await tornado();
-    st.busy = false; st.period = 'dia'; st.lastId = rec.id;
-    go('feitas');
+    try {
+      if (cardEl && document.body.contains(cardEl)) {
+        cardEl.insertAdjacentHTML('beforeend', ART.stamp); cardEl.classList.add('stamped');
+        await new Promise(r => setTimeout(r, 650));
+      }
+      const t = byId(id);
+      if (!t) { A.toast('Esta tarefa foi removida no outro aparelho'); A.render(); return; }
+      const td = today();
+      const rec = { id: uid('k'), taskId: t.id, title: t.title, icon: t.icon, cat: t.cat, by: who, at: new Date().toISOString(), date: td, prevDue: t.due, prevActive: t.active, prevUrgent: t.urgent === true };
+      if (t.shop) { rec.shopIds = A.shopDone(); }
+      G().done.push(rec);
+      if (t.repeat.type === 'none') { t.active = false; t.urgent = false; }
+      else { const base = t.due && t.due > td ? t.due : td; t.due = nextDue(t, base); t.urgent = false; }
+      A.save();
+      const stay = afterDone() === 'pilha';
+      if (!stay) await tornado();
+      st.period = 'dia'; st.lastId = rec.id;
+      if (stay) A.render(); else go('feitas');
+      const nShop = (rec.shopIds || []).length;
+      A.toast(`✔ ${t.title} — ${G().people[who].name}${nShop ? ` · 🛒 ${nShop} comprado${nShop === 1 ? '' : 's'}` : ''}`, { label: 'Desfazer', run: () => undo(rec.id, true) });
+    } finally { st.busy = false; }
   }
+  // Pular esta vez (recorrente) ou adiar para amanhã, sem registrar conclusão
+  function skip(id, mode) {
+    const t = byId(id); if (!t) return;
+    const td = today(); const before = { due: t.due, urgent: t.urgent };
+    if (mode === 'pular' && t.repeat.type !== 'none') t.due = nextDue(t, t.due && t.due > td ? t.due : td);
+    else t.due = addDays(t.due && t.due > td ? t.due : td, 1);
+    t.urgent = false;
+    A.save(); A.render();
+    A.toast(mode === 'pular' ? `⏭ ${t.title}: próxima vez ${dueLabel(t, td)}` : `📅 ${t.title}: adiada para ${dueLabel(t, td)}`, {
+      label: 'Desfazer', run: () => { const x = byId(id); if (x) { x.due = before.due; x.urgent = before.urgent; A.save(); A.render(); } }
+    });
+  }
+  const AFTER_KEY = 'lembranca:afterDone';
+  const afterDone = () => { try { return localStorage.getItem(AFTER_KEY) === 'pilha' ? 'pilha' : 'feitas'; } catch (e) { return 'feitas'; } };
 
   // ----- Concluídas -----
   function renderDone(m) {
@@ -315,13 +340,14 @@
     $$('[data-p]', m).forEach(b => b.onclick = () => { st.period = b.dataset.p; A.render(); });
     $$('[data-undo]', m).forEach(b => b.onclick = () => undo(b.dataset.undo));
   }
-  function undo(id) {
+  async function undo(id, noAsk) {
     const g = G(); const d = g.done.find(x => x.id === id); if (!d) return;
-    if (!confirm(`Desfazer “${d.title}” (${g.people[d.by].name})?`)) return;
+    if (!noAsk && !(await window.__askConfirm(`Desfazer “${d.title}”?`, `Conclusão de ${g.people[d.by].name}.`, 'Desfazer'))) return;
     const t = byId(d.taskId);
     const later = g.done.filter(x => x.taskId === d.taskId && x.at > d.at).length;
-    if (t && !later) { t.due = d.prevDue; t.active = d.prevActive; }
-    g.done = g.done.filter(x => x.id !== id);
+    if (t && !later) { t.due = d.prevDue; t.active = d.prevActive; t.urgent = d.prevUrgent === true; }
+    if (d.shopIds && d.shopIds.length) A.shopUndo(d.shopIds);
+    G().done = G().done.filter(x => x.id !== id);
     A.save(); A.render(); A.toast('Conclusão desfeita');
   }
 
@@ -337,11 +363,15 @@
       <section class="g-box"><h3>👫 Quem faz</h3>
         <div class="g-people">${PEOPLE.map(p => `<button class="g-person" data-person="${p}">${mascot(p)}<b>${e(g.people[p].name)}</b>${badge(p)}<small>✎ mudar nome</small></button>`).join('')}</div></section>
       <div class="excel-btns"><button class="btn btn-pink" id="gNew2">➕ Nova tarefa</button><button class="btn" id="gSug2">✨ Sugeridas</button></div>
+      <section class="g-box"><h3>✔ Depois de concluir uma tarefa</h3>
+        <div class="seg"><button class="seg-b ${afterDone() === 'feitas' ? 'on' : ''}" data-after="feitas">Tornado → Concluídas</button><button class="seg-b ${afterDone() === 'pilha' ? 'on' : ''}" data-after="pilha">Continuar na pilha</button></div>
+        <p class="muted">“Continuar na pilha” é mais rápido para marcar várias tarefas seguidas.</p></section>
       <section class="g-box"><h3>↻ Recorrentes <small class="muted">(${rec.length})</small></h3>${rec.map(row).join('') || '<p class="muted">Nenhuma tarefa recorrente.</p>'}</section>
       <section class="g-box"><h3>• Únicas pendentes <small class="muted">(${once.length})</small></h3>${once.map(row).join('') || '<p class="muted">Nenhuma.</p>'}</section>
       ${off.length ? `<section class="g-box"><h3>⏸ Concluídas e pausadas <small class="muted">(${off.length})</small></h3>${off.map(row).join('')}</section>` : ''}`;
     $$('.g-row', m).forEach(b => b.onclick = () => editTask(b.dataset.id));
     $('#gNew2', m).onclick = () => editTask(null);
+    $$('[data-after]', m).forEach(b => b.onclick = () => { try { localStorage.setItem(AFTER_KEY, b.dataset.after); } catch (e) { /* ok */ } A.render(); });
     $('#gSug2', m).onclick = () => openSuggestions();
     $$('[data-person]', m).forEach(b => b.onclick = () => {
       const p = b.dataset.person; const nv = prompt(`Nome de quem é “${p === 'ele' ? 'Ele' : 'Ela'}”:`, g.people[p].name);
@@ -403,13 +433,14 @@
       const dv = $s('#tD').value; t.due = isDate(dv) ? dv : (t.repeat.type === 'none' ? null : firstDue(t, td));
       t.meal = $s('#tM').value || null; t.urgent = $s('#tU').checked; t.notes = $s('#tN').value.trim().slice(0, 300);
       const pa = $s('#tA'); if (pa) { const wasActive = t.active; t.active = !pa.checked; if (!wasActive && t.active && t.repeat.type !== 'none' && (!t.due || t.due < td)) t.due = td; }
-      if (isNew) g.tasks.push(t); else g.tasks[g.tasks.findIndex(x => x.id === t.id)] = t;
+      const gg = G(); const ti = gg.tasks.findIndex(x => x.id === t.id);
+      if (isNew || ti < 0) gg.tasks.push(t); else gg.tasks[ti] = t;
       A.save(); A.closeSheet(); A.render(); A.toast(isNew ? 'Tarefa criada ✅' : 'Tarefa salva');
     };
     const del = $s('#tDel');
-    if (del) del.onclick = () => {
-      if (!confirm(`Excluir “${t.title}”? O histórico de conclusões continua guardado.`)) return;
-      g.tasks = g.tasks.filter(x => x.id !== t.id); A.save(); A.closeSheet(); A.render();
+    if (del) del.onclick = async () => {
+      if (!(await window.__askConfirm(`Excluir “${t.title}”?`, 'O histórico de conclusões continua guardado.', 'Excluir', true))) return;
+      G().tasks = G().tasks.filter(x => x.id !== t.id); A.save(); A.closeSheet(); A.render();
     };
   }
 
@@ -436,6 +467,7 @@
 
   window.Gov = {
     TABS, normalize, tornado, nextDue, firstDue, level,
+    get busy() { return st.busy; },
     attach(api) { A = api; },
     get view() { return st.view; },
     title() { return TITLES[st.view]; },

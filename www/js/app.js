@@ -117,7 +117,10 @@
     try { db = normalize(raw && raw.dishes ? raw : JSON.parse(JSON.stringify(window.SEED))); }
     catch (e) { db = normalize(JSON.parse(JSON.stringify(window.SEED))); }
     eatIdx = null;
-    if (migrated) save();
+    if (migrated) {
+      save();
+      try { if (localStorage.getItem(KEY) && window.NativeHttp.migrationDone) window.NativeHttp.migrationDone(); } catch (e) { /* tenta de novo na próxima abertura */ }
+    }
   }
   function save() {
     eatIdx = null;
@@ -280,7 +283,12 @@
     $('#crRetry').onclick = () => { state.view = 'agenda'; state.kid = 'all'; render(); };
     $('#crExp').onclick = () => exportBackup();
     const pv = $('#crPrev'); if (pv) pv.onclick = () => { restorePrev(); render(); };
-    $('#crReset').onclick = () => { if (!confirm('Apagar todos os dados deste aparelho e voltar ao início?')) return; db = normalize(JSON.parse(JSON.stringify(window.SEED))); save(); state.view = 'agenda'; state.kid = 'all'; render(); };
+    $('#crReset').onclick = async () => {
+      const synced = window.Sync && window.Sync.state.live;
+      if (!(await askConfirm('Apagar todos os dados e voltar ao início?', synced ? 'Você está sincronizado: os dados também serão apagados no outro celular. Para apagar só aqui, saia da conta antes (Cadastro → Sincronização).' : 'Os dados deste aparelho serão apagados. Os atuais ficam guardados para desfazer.', 'Apagar tudo', true))) return;
+      try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
+      db = normalize(JSON.parse(JSON.stringify(window.SEED))); save(); state.view = 'agenda'; state.kid = 'all'; render();
+    };
   }
   const MODS = [{ key: 'gov', label: 'Governança' }, { key: 'come', label: 'Comelança' }];
   const modSwitchHTML = () => `<nav class="mods" aria-label="Módulo">${MODS.map(x => `<button class="mod ${state.module === x.key ? 'on' : ''}" data-mod="${x.key}">${x.label}</button>`).join('<i class="mod-dot"></i>')}</nav>`;
@@ -587,7 +595,7 @@
         ${upcoming.length && upcoming.length < days.length ? `<p class="muted">Dias anteriores a esta semana ficam guardados no histórico.</p>` : ''}
         <div class="sheet-actions"><button class="btn btn-danger" id="schClr">Apagar cardápio escolar</button></div>` : '<p class="muted">Nenhum cardápio importado ainda.</p>';
       $$('[data-del]', sh.body).forEach(b => b.onclick = () => { delete db.school[b.dataset.del]; save(); list(); });
-      const clr = $('#schClr', sh.body); if (clr) clr.onclick = () => { if (confirm('Apagar todos os dias do cardápio escolar?')) { db.school = {}; save(); list(); } };
+      const clr = $('#schClr', sh.body); if (clr) clr.onclick = async () => { if (await askConfirm('Apagar todo o cardápio escolar?', 'Os dias importados saem do calendário.', 'Apagar', true)) { db.school = {}; save(); list(); } };
     };
     $('#schCfg', sh.body).onclick = () => openSchoolConfig(null);
     $('#schDishes', sh.body).onclick = () => { sh.onClose = null; offerSchoolDishes(db.school); };
@@ -823,12 +831,13 @@
       d.notes = $('#fO', sh.body).value.trim(); d.lastServed = isDate($('#fL', sh.body).value) ? $('#fL', sh.body).value : null; d.status = $('#fS', sh.body).value;
       d.url = safeUrl(d.url);
       if (!d.slots.length) return toast('Marque pelo menos uma refeição');
-      if (isNew) db.dishes.push(d); else db.dishes[db.dishes.findIndex(x => x.id === d.id)] = d;
+      const di = db.dishes.findIndex(x => x.id === d.id);
+      if (isNew || di < 0) db.dishes.push(d); else db.dishes[di] = d;
       save(); closeSheet(); render(); toast(isNew ? 'Prato adicionado' : 'Prato salvo');
     };
     const del = $('#fDel', sh.body);
-    if (del) del.onclick = () => {
-      if (!confirm(`Excluir "${d.name}"? Ele também sai do calendário.`)) return;
+    if (del) del.onclick = async () => {
+      if (!(await askConfirm(`Excluir “${d.name}”?`, 'Ele também sai do calendário.', 'Excluir', true))) return;
       db.dishes = db.dishes.filter(x => x.id !== d.id);
       for (const date in db.plan) for (const k in db.plan[date]) { const c = db.plan[date][k]; c.items = c.items.filter(x => x !== d.id); setCell(date, k, c); }
       save(); closeSheet(); render();
@@ -887,7 +896,8 @@
     return { count: pend.length, preview: pend.slice(0, 4).map(x => x.name).join(', ') + (pend.length > 4 ? '…' : '') };
   }
   // Concluir a tarefa de compras no Governança marca os itens como comprados
-  function shopDone() { const td = today(); let n = 0; db.shopping.forEach(x => { if (!x.done) { x.done = true; x.doneAt = td; n++; } }); return n; }
+  function shopDone() { const td = today(); const ids = []; db.shopping.forEach(x => { if (!x.done) { x.done = true; x.doneAt = td; ids.push(x.id); } }); return ids; }
+  function shopUndo(ids) { db.shopping.forEach(x => { if (ids.includes(x.id)) { x.done = false; x.doneAt = null; } }); syncShopTask(); }
   function openShopping() { state.module = 'come'; go('compras'); const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left'); }
 
   function renderShopping() {
@@ -1042,12 +1052,12 @@
           if ((pend || (all && all.checked && !named)) && !d.likedBy.includes(k.id)) d.likedBy.push(k.id);
         });
       }
-      else db.children[db.children.findIndex(x => x.id === k.id)] = k;
+      else { const ki = db.children.findIndex(x => x.id === k.id); if (ki < 0) db.children.push(k); else db.children[ki] = k; }
       save(); closeSheet(); render(); toast('Salvo');
     };
     const del = $('#kDel', sh.body);
-    if (del) del.onclick = () => {
-      if (!confirm(`Remover ${k.name}?`)) return;
+    if (del) del.onclick = async () => {
+      if (!(await askConfirm(`Remover ${k.name}?`, 'A criança sai dos pratos de que gosta e da configuração da escola.', 'Remover', true))) return;
       db.children = db.children.filter(x => x.id !== k.id); db.dishes.forEach(d => { d.likedBy = d.likedBy.filter(x => x !== k.id); if (d.variations) delete d.variations[k.id]; });
       if (db.schoolCfg && db.schoolCfg.kids) delete db.schoolCfg.kids[k.id];
       if (state.kid === k.id) state.kid = 'all';
@@ -1076,10 +1086,34 @@
     if (renderPending) { renderPending = false; setTimeout(render, instant ? 0 : 260); }
     return true;
   }
+  // Confirmação no visual do app (o confirm() do sistema mostra o endereço da página no WebView/PWA)
+  function askConfirm(title, text, okLabel, danger) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div'); wrap.className = 'ask-wrap'; wrap.setAttribute('role', 'alertdialog'); wrap.setAttribute('aria-modal', 'true');
+      wrap.innerHTML = `<div class="ask"><h3>${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ''}
+        <div class="sheet-actions"><button class="btn" data-a="no">Cancelar</button><button class="btn ${danger ? 'btn-danger' : 'btn-pink'}" data-a="yes">${esc(okLabel || 'OK')}</button></div></div>`;
+      const done = v => { wrap.remove(); document.removeEventListener('keydown', key); resolve(v); };
+      const key = e => { if (e.key === 'Escape') done(false); };
+      wrap.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) done(a.dataset.a === 'yes'); else if (e.target === wrap) done(false); });
+      document.addEventListener('keydown', key);
+      document.body.appendChild(wrap);
+      setTimeout(() => { const b = wrap.querySelector('[data-a="yes"]'); if (b) b.focus(); }, 30);
+    });
+  }
+  window.__askConfirm = askConfirm;
+
   let tt;
-  function toast(msg) {
-    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
-    t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2400);
+  // Aviso curto; com action ({label, run}) mostra um botão (ex.: Desfazer) e fica mais tempo na tela
+  function toast(msg, action) {
+    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); document.body.appendChild(t); }
+    t.textContent = String(msg);
+    t.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button'); b.className = 'toast-btn'; b.textContent = action.label;
+      b.onclick = () => { t.classList.remove('show'); clearTimeout(tt); action.run(); };
+      t.appendChild(b);
+    }
+    t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2600);
   }
   function shareText(text) {
     if (window.NativeHttp && window.NativeHttp.share) return window.NativeHttp.share(text);
@@ -1288,11 +1322,18 @@
   function restorePrev() {
     try { const p = JSON.parse(localStorage.getItem(PREV_KEY)); db = normalize(p); localStorage.removeItem(PREV_KEY); save(); } catch (e) { toast('Não foi possível desfazer'); }
   }
-  function importData(text) {
-    let next;
-    try { next = normalize(JSON.parse(text)); } catch (e) { return toast('Arquivo ou texto inválido'); }
-    if (!next.dishes.length && !next.children.length) return toast('O backup não tem pratos nem crianças');
-    if (!confirm(`Importar ${next.children.length} criança(s), ${next.dishes.length} prato(s) e ${Object.keys(next.plan).length} dia(s) de cardápio? Os dados atuais serão substituídos.`)) return;
+  async function importData(text) {
+    let raw, next;
+    try { raw = JSON.parse(text); next = normalize(raw); } catch (e) { return toast('Arquivo ou texto inválido'); }
+    if (!next.dishes.length && !next.children.length && !next.gov.tasks.length) return toast('O backup não tem pratos, crianças nem tarefas');
+    // backups antigos não têm tarefas nem lista de compras: mantém as atuais em vez de apagá-las
+    const keptGov = !raw.gov, keptShop = !Array.isArray(raw.shopping);
+    if (keptGov) next.gov = db.gov;
+    if (keptShop) next.shopping = db.shopping;
+    const synced = window.Sync && window.Sync.state.live;
+    const ok = await askConfirm(`Importar ${next.children.length} criança(s), ${next.dishes.length} prato(s), ${Object.keys(next.plan).length} dia(s) de cardápio${keptGov ? '' : ` e ${next.gov.tasks.length} tarefa(s)`}?`,
+      `Os dados atuais${synced ? ' — deste aparelho e do outro celular, pela sincronização —' : ''} serão substituídos.${keptGov || keptShop ? ' As tarefas e a lista de compras atuais são mantidas, porque o backup não as tem.' : ''} Dá para desfazer em Cadastro → Importar backup.`, 'Importar');
+    if (!ok) return;
     try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* sem espaço para a cópia */ }
     db = next; save(); state.kid = 'all'; closeSheet(); render(); toast('Dados importados ✅');
   }
@@ -1366,7 +1407,7 @@
     };
     const o = $('#sOut', m);
     if (o) o.onclick = async () => {
-      if (!confirm('Sair desta conta? Os dados continuam neste aparelho, mas param de sincronizar.')) return;
+      if (!(await askConfirm('Sair desta conta?', 'Os dados continuam neste aparelho, mas param de sincronizar.', 'Sair'))) return;
       await window.Sync.signOut(); toast('Você saiu da conta'); render();
     };
   }
@@ -1394,11 +1435,11 @@
     let chosen = false;
     const pick = c => {
       chosen = true;
-      try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
+      if (c === 'cloud') { try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* ok */ } } // a da nuvem é guardada pela sincronização (savePrev)
       closeSheet(); done(c);
     };
     $('#fsCloud', sh.body).onclick = () => pick('cloud');
-    $('#fsLocal', sh.body).onclick = () => { if (confirm('Substituir os dados da nuvem pelos deste aparelho? O outro celular também vai receber esta versão.')) pick('local'); };
+    $('#fsLocal', sh.body).onclick = async () => { if (await askConfirm('Substituir os dados da nuvem pelos deste aparelho?', 'O outro celular também vai receber esta versão. A versão da nuvem fica guardada neste aparelho para desfazer.', 'Substituir', true)) pick('local'); };
     sh.onClose = () => { if (!chosen) setTimeout(() => askFirstSync(info, done), 300); }; // a escolha é obrigatória
   }
 
@@ -1414,7 +1455,7 @@
     const app = $('#app'); app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-left');
     setTimeout(() => { const el = $('.meal-' + slotKey + '.meal'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120);
   }
-  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, openShopping };
+  const GAPI = { get db() { return db; }, save, render, toast, openSheet, closeSheet, esc, mealText, openMeal, shopText, shopDone, shopUndo, openShopping };
 
   // API exposta à aba de receitas
   const API = {
@@ -1428,7 +1469,13 @@
   render();
   if (window.Sync) {
     window.Sync.onChange(() => { updateSyncDot(); if (state.view === 'cadastro' && !current && !(document.activeElement && /^(sEmail|sPass)$/.test(document.activeElement.id))) render(); });
-    window.Sync.attach({ getDb: () => db, applyRemote: applyRemoteDb, toast, askFirstSync });
+    window.Sync.attach({
+      getDb: () => db, applyRemote: applyRemoteDb, toast, askFirstSync,
+      // espera para aplicar mudanças remotas: janela aberta, animação, ou alguém digitando num campo
+      busy: () => !!current || !!document.querySelector('.ask-wrap') || !!(window.Gov && window.Gov.busy) ||
+        (() => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest('#app') && a.value && !document.hidden); })(),
+      savePrev: cloud => { try { localStorage.setItem(PREV_KEY, JSON.stringify(normalize(cloud))); } catch (e) { /* ok */ } }
+    });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   // Abertura: tornado de cards e depois a pilha de tarefas
