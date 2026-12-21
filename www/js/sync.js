@@ -243,6 +243,8 @@
       catch (e) { throw new Error(MSG[e.code] || ('Não foi possível enviar (' + (e.code || e.message) + ').')); }
     },
     flush,
+    // token da conta (para o conector enviar lembretes); null se não estiver na conta
+    async idToken() { await ready; return auth && auth.currentUser ? auth.currentUser.getIdToken() : null; },
     // para testes
     _internals: { entitiesOf, dbFromEntities, stable }
   };

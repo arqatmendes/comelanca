@@ -126,6 +126,7 @@
     eatIdx = null;
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Não foi possível salvar'); }
     if (window.Sync) window.Sync.changed();
+    if (window.Reminders) window.Reminders.refresh();
   }
   const dish = id => db.dishes.find(d => d.id === id);
   const kid = id => db.children.find(c => c.id === id);
@@ -255,6 +256,7 @@
   // Abre no último módulo usado (Governança ou Comelança)
   const MOD_KEY = 'lembranca:module';
   let savedModule = 'gov'; try { savedModule = localStorage.getItem(MOD_KEY) === 'come' ? 'come' : 'gov'; } catch (e) { /* sem armazenamento */ }
+  if (/[?&]m=gov\b/.test(location.search)) savedModule = 'gov'; // aberto por uma notificação
   const state = { module: savedModule, view: 'agenda', agendaMode: savedMode, date: today(), week: weekStart(today()), kid: 'all', dishFilter: 'all', dishQuery: '' };
   function setAgendaMode(mode) { state.agendaMode = mode; try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* ok */ } }
   const TABS = [
@@ -1070,10 +1072,12 @@
   function openSheet(title, html, cls = '') {
     closeSheet(true);
     const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
-    wrap.innerHTML = `<div class="sheet ${cls}"><div class="sheet-head"><h2 class="title-outline">${esc(title)}</h2><button class="x" aria-label="Fechar">✕</button></div><div class="sheet-body">${html}</div></div>`;
+    const opener = document.activeElement; const hid = 'sh' + Date.now().toString(36);
+    wrap.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true" aria-labelledby="${hid}" tabindex="-1"><div class="sheet-head"><h2 class="title-outline" id="${hid}">${esc(title)}</h2><button class="x" aria-label="Fechar">✕</button></div><div class="sheet-body">${html}</div></div>`;
     document.body.appendChild(wrap);
-    requestAnimationFrame(() => wrap.classList.add('open'));
-    const s = { wrap, body: $('.sheet-body', wrap), onClose: null };
+    const appEl = $('#app'); if (appEl) appEl.setAttribute('inert', ''); // leitores de tela e Tab ficam só na folha
+    requestAnimationFrame(() => { wrap.classList.add('open'); const sh = $('.sheet', wrap); if (sh && !wrap.contains(document.activeElement)) sh.focus({ preventScroll: true }); });
+    const s = { wrap, body: $('.sheet-body', wrap), onClose: null, opener };
     $('.x', wrap).onclick = () => closeSheet();
     wrap.addEventListener('click', e => { if (e.target === wrap) closeSheet(); });
     current = s; return s;
@@ -1082,10 +1086,23 @@
     if (!current) return false;
     const s = current; current = null;
     if (instant) s.wrap.remove(); else { s.wrap.classList.remove('open'); setTimeout(() => s.wrap.remove(), 250); }
+    const appEl = $('#app'); if (appEl) appEl.removeAttribute('inert');
+    if (!instant && s.opener && s.opener.isConnected && typeof s.opener.focus === 'function') { try { s.opener.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
     if (s.onClose) s.onClose();
     if (renderPending) { renderPending = false; setTimeout(render, instant ? 0 : 260); }
     return true;
   }
+  // Teclado: Esc fecha a folha aberta; Tab não sai dela
+  document.addEventListener('keydown', ev => {
+    if (!current || document.querySelector('.ask-wrap')) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); closeSheet(); return; }
+    if (ev.key !== 'Tab') return;
+    const f = Array.from(current.wrap.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter(x => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (ev.shiftKey && (document.activeElement === first || !current.wrap.contains(document.activeElement))) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  });
   // Confirmação no visual do app (o confirm() do sistema mostra o endereço da página no WebView/PWA)
   function askConfirm(title, text, okLabel, danger) {
     return new Promise(resolve => {
@@ -1444,8 +1461,25 @@
       db = normalize(Object.assign({}, next, { meta: db.meta }));
       eatIdx = null;
       try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ok */ }
+      if (window.Reminders) window.Reminders.refresh();
       if (current) renderPending = true; else render();
     } catch (e) { console.error(e); }
+  }
+  // Android: avisa quando há um APK mais novo no GitHub (uma vez por dia; lembra a versão já dispensada)
+  function checkApkUpdate() {
+    if (!window.NativeHttp || typeof NativeHttp.version !== 'function') return;
+    const cur = String(NativeHttp.version() || ''); if (!/^\d+\.\d+/.test(cur)) return;
+    const K = 'lembranca:apkCheck'; let st = {}; try { st = JSON.parse(localStorage.getItem(K) || '{}'); } catch (e) { /* ok */ }
+    const td = today(); if (st.day === td) return;
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+    setTimeout(() => fetch('https://api.github.com/repos/arqatmendes/comelanca/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(r => r.ok ? r.json() : null).then(j => {
+        try { localStorage.setItem(K, JSON.stringify(Object.assign(st, { day: td }))); } catch (e) { /* ok */ }
+        if (!j || !/^android-v/.test(j.tag_name || '')) return;
+        const v = j.tag_name.replace(/^android-v/, ''); const asset = (j.assets || []).find(a => /\.apk$/i.test(a.name));
+        if (!asset || !newer(v, cur) || st.skip === v) return;
+        toast(`📲 Nova versão do app (${v}) disponível`, { label: 'Baixar', run: () => { try { localStorage.setItem(K, JSON.stringify(Object.assign(st, { skip: v }))); } catch (e) { /* ok */ } location.href = asset.browser_download_url; } });
+      }).catch(() => null), 4000);
   }
   // Primeiro login num aparelho que já tinha dados diferentes da nuvem
   function askFirstSync(info, done) {
@@ -1492,6 +1526,10 @@
 
   // ---------- Início ----------
   if (window.Gov) window.Gov.attach(GAPI);
+  if (window.Reminders) window.Reminders.attach({ tasks: () => db.gov.tasks });
+  // Notificação tocada com o app já aberto (iPhone): vai para as tarefas
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'openGov' && state.module !== 'gov') { state.module = 'gov'; render(); } });
+  checkApkUpdate();
   load();
   render();
   if (window.Sync) {

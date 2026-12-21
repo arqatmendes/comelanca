@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.content.pm.PackageManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -38,6 +40,7 @@ public class MainActivity extends Activity {
     private static final int MAX_BYTES = 3 * 1024 * 1024;
     private static final int FILE_REQ = 41;
     private static final int SAVE_REQ = 42;
+    private static final int NOTIFY_REQ = 43;
 
     private WebView web;
     private volatile boolean destroyed = false;
@@ -86,6 +89,13 @@ public class MainActivity extends Activity {
                 if (!"true".equals(value)) finish();
             }
         });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req != NOTIFY_REQ) return;
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        js("window.__onNotifyPermission && window.__onNotifyPermission('" + (ok ? "granted" : "denied") + "')");
     }
 
     private void js(final String code) {
@@ -323,6 +333,37 @@ public class MainActivity extends Activity {
                 web.loadUrl(START_URL);
             }});
         }
+
+        /** Versão do app instalado (para avisar quando há uma nova no GitHub). */
+        @JavascriptInterface
+        public String version() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+        }
+
+        /** Agenda os lembretes: JSON [{at: milissegundos, title, body}, ...]. Lista vazia desliga. */
+        @JavascriptInterface
+        public void scheduleReminders(String json) { Reminders.schedule(getApplicationContext(), json); }
+
+        /** "granted", "denied" ou "ask" (Android 13+ pede permissão para notificar). */
+        @JavascriptInterface
+        public String notifyPermission() {
+            if (Build.VERSION.SDK_INT < 33) return "granted";
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED) return "granted";
+            return prefs.getBoolean("notify_asked", false) && !shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS") ? "denied" : "ask";
+        }
+
+        @JavascriptInterface
+        public void requestNotify() {
+            runOnUiThread(new Runnable() { public void run() {
+                if (Build.VERSION.SDK_INT < 33) { js("window.__onNotifyPermission && window.__onNotifyPermission('granted')"); return; }
+                prefs.edit().putBoolean("notify_asked", true).apply();
+                requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, NOTIFY_REQ);
+            }});
+        }
+
+        /** Mostra uma notificação de teste agora. */
+        @JavascriptInterface
+        public void testNotify(String title, String body) { Reminders.show(getApplicationContext(), title, body); }
 
         /** Chamado pelo app depois de salvar os dados migrados com sucesso. */
         @JavascriptInterface

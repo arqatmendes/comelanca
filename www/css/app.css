@@ -416,7 +416,7 @@ body.mod-gov {
 .shop-name { flex: 1; min-width: 0; } .shop-name small { color: var(--ink-soft); font-weight: 700; }
 .shop-check input { display: none; } .shop-check i { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-style: normal; }
 .shop-check input:checked + i { background: var(--sage); } .shop-check input:checked + i::after { content: '✓'; font-weight: 900; }
-.tabs .tab { padding-left: 1px; padding-right: 1px; } .tabs .tab span { font-size: .62rem; }
+.tabs .tab { padding-left: 1px; padding-right: 1px; } .tabs .tab span { font-size: .68rem; }
 
 /* Diálogo de confirmação do app */
 .ask-wrap { position: fixed; inset: 0; z-index: 140; background: rgba(30,41,59,.45); display: grid; place-items: center; padding: 20px; animation: fade .15s ease-out; }
@@ -443,3 +443,16 @@ body.mod-gov {
 .sync-dot.st-syncing, .sync-dot.st-connecting { border-color: #f59e0b; }
 .sync-dot.st-offline { border-color: #64748b; }
 .sync-dot.st-error { border-color: #dc2626; }
+
+.g-remind { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.g-remind select { min-height: 44px; padding: 0 10px; border: 2px solid var(--g-navy, #1E293B); border-radius: 12px; font: inherit; font-weight: 700; background: #fff; }
+.g-remind .btn { min-height: 44px; }
+
+/* Acessibilidade: foco visível com teclado, folha sem contorno ao abrir, menos movimento quando pedido */
+:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.sheet:focus { outline: none; }
+.g-pill { font-size: .72rem; }
+.r-site { font-size: .7rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

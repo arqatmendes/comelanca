@@ -216,6 +216,28 @@
       ${t.shop ? (() => { const sh = A.shopText(); return `<button class="g-meal" data-shoplist="1">🛒 ${sh.count ? `${sh.count} ${sh.count === 1 ? 'item' : 'itens'}: ${e(sh.preview)}` : 'lista vazia'} <b>Ver lista ›</b></button>`; })() : ''}
     </div>`;
   }
+  // ---------- Lembrete diário (cada aparelho liga o seu) ----------
+  function remindBox() {
+    const Rm = window.Reminders; if (!Rm) return '';
+    const c = Rm.cfg(); const why = Rm.unavailableText();
+    const hours = Array.from({ length: 18 }, (_, i) => i + 5).map(h => `<option value="${h}" ${h === c.hour ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+    return `<section class="g-box" id="gRemind"><h3>🔔 Lembrete diário</h3>
+      ${why ? `<p class="muted">${e(why)}</p>` : `<p class="muted">Uma notificação por dia neste celular com as tarefas urgentes e de hoje.</p>
+      <div class="g-remind"><label for="gRemHour">Horário</label><select id="gRemHour">${hours}</select>
+        <button class="btn ${c.on ? '' : 'btn-pink'}" id="gRemToggle" aria-pressed="${c.on}">${c.on ? 'Desligar' : 'Ligar lembrete'}</button></div>
+      ${c.on ? `<p class="muted">✅ Ligado: todos os dias às ${String(c.hour).padStart(2, '0')}h (só quando houver tarefa).</p>` : ''}`}</section>`;
+  }
+  function bindRemind(m) {
+    const Rm = window.Reminders; const tg = $('#gRemToggle', m), hr = $('#gRemHour', m); if (!Rm || !tg) return;
+    const run = async on => {
+      tg.disabled = true;
+      try { if (on) { await Rm.enable(Number(hr.value)); A.toast('🔔 Lembrete diário ligado'); } else { await Rm.disable(); A.toast('Lembrete desligado'); } }
+      catch (err) { A.toast(err.message || String(err)); }
+      A.render();
+    };
+    tg.onclick = () => run(!Rm.cfg().on);
+    hr.onchange = () => { if (Rm.cfg().on) run(true); };
+  }
   const byId = id => G().tasks.find(t => t.id === id);
 
   // Quem fez? → carimbo CHECK → tornado → Concluídas
@@ -322,6 +344,7 @@
       <section class="g-box"><h3>✔ Depois de concluir uma tarefa</h3>
         <div class="seg"><button class="seg-b ${afterDone() === 'feitas' ? 'on' : ''}" data-after="feitas">Tornado → Concluídas</button><button class="seg-b ${afterDone() === 'pilha' ? 'on' : ''}" data-after="pilha">Continuar na pilha</button></div>
         <p class="muted">“Continuar na pilha” é mais rápido para marcar várias tarefas seguidas.</p></section>
+      ${remindBox()}
       <section class="g-box"><h3>↻ Recorrentes <small class="muted">(${rec.length})</small></h3>${rec.map(row).join('') || '<p class="muted">Nenhuma tarefa recorrente.</p>'}</section>
       <section class="g-box"><h3>• Únicas pendentes <small class="muted">(${once.length})</small></h3>${once.map(row).join('') || '<p class="muted">Nenhuma.</p>'}</section>
       ${off.length ? `<section class="g-box"><h3>⏸ Concluídas e pausadas <small class="muted">(${off.length})</small></h3>${off.map(row).join('')}</section>` : ''}`;
@@ -329,6 +352,7 @@
     $('#gNew2', m).onclick = () => editTask(null);
     $$('[data-after]', m).forEach(b => b.onclick = () => { try { localStorage.setItem(AFTER_KEY, b.dataset.after); } catch (e) { /* ok */ } A.render(); });
     $('#gSug2', m).onclick = () => openSuggestions();
+    bindRemind(m);
     $$('[data-person]', m).forEach(b => b.onclick = () => {
       const p = b.dataset.person; const nv = prompt(`Nome de quem é “${p === 'ele' ? 'Ele' : 'Ela'}”:`, g.people[p].name);
       if (nv && nv.trim()) { g.people[p].name = nv.trim().slice(0, 30); A.save(); A.render(); }

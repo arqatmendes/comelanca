@@ -15,6 +15,6 @@ TIMEZONE = "America/Sao_Paulo"
 binding = "OAUTH_KV"
 id = "KV_ID_PLACEHOLDER"
 
-# Cópia de segurança diária (03:17 em Brasília)
+# De hora em hora: lembretes do dia e (uma vez por dia) cópia de segurança
 [triggers]
-crons = ["17 6 * * *"]
+crons = ["0 * * * *"]

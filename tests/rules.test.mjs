@@ -77,3 +77,11 @@ test('alergias: derivados, plurais e diminutivos', () => {
     ['Massagem', 'glúten', false], ['Cookie', 'glúten', true]];
   for (const [t, a, exp] of cases) assert.equal(!!A.match(t, a), exp, `${t} / ${a}`);
 });
+
+test('resumo do lembrete diário', () => {
+  const t = '2026-12-21';
+  assert.equal(R.digest([{ title: 'A', due: '2026-12-25' }], t), null);
+  const d = R.digest([{ title: 'Lixo', icon: '🗑️', due: t }, { title: 'Conta', due: '2026-12-19' }, { title: 'Pausada', due: t, active: false }], t);
+  assert.equal(d.title, '2 tarefas para hoje · 1 urgente');
+  assert.equal(d.body, 'Conta · 🗑️ Lixo');
+});

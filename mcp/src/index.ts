@@ -4,6 +4,7 @@
 import { OAuthProvider, type AuthRequest } from '@cloudflare/workers-oauth-provider';
 import { snapshotAll, type Env } from './store';
 import { today } from './tools';
+import { handlePush, sendDailyDigests } from './push';
 import { TOOLS, callTool } from './tools';
 
 const SERVER = { name: 'lembranca', title: 'Lembrança (Comelança + Governança)', version: '1.0.0' };
@@ -178,13 +179,21 @@ function providerFor(origin: string): OAuthProvider<Env> {
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith('/push/')) return handlePush(request, env);
     return providerFor(new URL(request.url).origin).fetch(request, env, ctx);
   },
-  // Cópia de segurança diária de todos os dados no KV (guardada por 30 dias)
-  async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil((async () => {
-      const snap = await snapshotAll(env);
-      await env.OAUTH_KV.put('backup:' + today(env), JSON.stringify({ at: new Date().toISOString(), data: snap }), { expirationTtl: 30 * 86400 });
-    })());
+  // De hora em hora: lembretes diários de quem escolheu esta hora; às 3h, cópia de segurança (guardada por 30 dias)
+  async scheduled(ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const now = new Date(ev.scheduledTime || Date.now());
+    ctx.waitUntil(sendDailyDigests(env, now).then(r => console.log('lembretes', JSON.stringify(r))).catch(e => console.error('lembretes', e)));
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: env.TIMEZONE || 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(now));
+    const key = 'backup:' + today(env);
+    if (hour >= 3) {
+      ctx.waitUntil((async () => {
+        if (await env.OAUTH_KV.get(key) !== null) return; // já feita hoje
+        const snap = await snapshotAll(env);
+        await env.OAUTH_KV.put(key, JSON.stringify({ at: new Date().toISOString(), data: snap }), { expirationTtl: 30 * 86400 });
+      })());
+    }
   }
 };

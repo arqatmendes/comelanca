@@ -93,6 +93,17 @@
     if (n < 7) return `${DOW_NAMES[dow(task.due)]}, ${task.due.slice(8, 10)}/${task.due.slice(5, 7)}`;
     return `${task.due.slice(8, 10)}/${task.due.slice(5, 7)}`;
   }
+  // Resumo para o lembrete diário (notificação): tarefas urgentes e do dia
+  function digest(tasks, today) {
+    const act = (tasks || []).filter(t => t && t.active !== false);
+    const urg = act.filter(t => level(t, today) === 'urgente'), hoje = act.filter(t => level(t, today) === 'hoje');
+    const list = urg.concat(hoje);
+    if (!list.length) return null;
+    const n = list.length, u = urg.length;
+    const title = `${n} ${n === 1 ? 'tarefa' : 'tarefas'} para hoje` + (u ? ` · ${u} ${u === 1 ? 'urgente' : 'urgentes'}` : '');
+    const body = list.slice(0, 4).map(t => (t.icon ? t.icon + ' ' : '') + t.title).join(' · ') + (n > 4 ? ` · e mais ${n - 4}` : '');
+    return { title, body };
+  }
   // Corta texto sem partir emojis compostos (pares substitutos, ZWJ)
   function clip(s, max) {
     const a = Array.from(String(s || ''));
@@ -102,5 +113,5 @@
     return out.join('');
   }
 
-  root.LembrancaRules = { pad, iso, parse, isDate, addDays, dow, diffDays, weekStart, todayIn, DOW_NAMES, normRepeat, nextDue, firstDue, dueAfterDone, level, repeatLabel, dueLabel, clip };
+  root.LembrancaRules = { pad, iso, parse, isDate, addDays, dow, diffDays, weekStart, todayIn, DOW_NAMES, normRepeat, nextDue, firstDue, dueAfterDone, level, repeatLabel, dueLabel, clip, digest };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
