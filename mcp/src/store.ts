@@ -31,7 +31,18 @@ async function idToken(env: Env): Promise<string> {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: env.CLAUDE_EMAIL, password: env.CLAUDE_PASSWORD, returnSecureToken: true })
   });
-  if (!r.ok) throw new Error(`Não foi possível entrar no Firebase com a conta do Claude (${r.status}). Confira e-mail e senha do conector.`);
+  if (!r.ok) {
+    let code = ''; try { code = String(((await r.json()) as any).error.message || ''); } catch { /* sem detalhe */ }
+    const why: Record<string, string> = {
+      INVALID_LOGIN_CREDENTIALS: 'e-mail ou senha da conta do Claude não conferem com o Firebase',
+      INVALID_PASSWORD: 'senha da conta do Claude não confere', EMAIL_NOT_FOUND: 'a conta do Claude não existe no Firebase',
+      USER_DISABLED: 'a conta do Claude está desativada no Firebase (Authentication → Users)',
+      TOO_MANY_ATTEMPTS_TRY_LATER: 'muitas tentativas; o Firebase bloqueou por alguns minutos',
+      OPERATION_NOT_ALLOWED: 'o login por e-mail e senha está desligado no Firebase'
+    };
+    const k = code.split(' ')[0];
+    throw new Error(`Não foi possível entrar no Firebase com a conta do Claude: ${why[k] || code || r.status}.`);
+  }
   const j: any = await r.json();
   token = { value: j.idToken, exp: Date.now() + (Number(j.expiresIn || 3600) - 120) * 1000, email: env.CLAUDE_EMAIL };
   return token.value;
