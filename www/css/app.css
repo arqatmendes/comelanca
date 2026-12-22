@@ -381,6 +381,7 @@ body.mod-gov, .desk-pane.mod-gov {
 .g-splash-word { position: absolute; left: 0; right: 0; bottom: -64px; text-align: center; animation: pop .6s .3s ease-out both; }
 .g-splash-word b { display: block; font-family: Nunito, sans-serif; font-weight: 900; font-size: 2.3rem; letter-spacing: 2px; color: #1E293B; }
 .g-splash-word small { font-weight: 700; color: #55657a; }
+.g-tor-word { bottom: -34px; } .g-tor-word b { font-size: 1.7rem; letter-spacing: 1px; }
 
 /* Concluídas: pilhas de papel */
 .seg3 { grid-template-columns: 1fr 1fr 1fr; }

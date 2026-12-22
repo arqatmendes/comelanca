@@ -5,6 +5,7 @@
     opts = opts || {};
     if (running) return running; // uma de cada vez
     const food = opts.kind === 'food';
+    const mod = food ? 'Comelança' : 'Governança'; // nome do módulo embaixo do tornado
     running = new Promise(resolve => {
       const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       const ov = document.createElement('div');
@@ -12,7 +13,7 @@
       ov.setAttribute('aria-hidden', 'true');
       const rings = Array.from({ length: 9 }, (_, i) => { const y = 40 + i * 30, rx = 150 - i * 14, ry = 16 - i * 0.9; return `<ellipse class="ring" style="--d:${(i * 0.07).toFixed(2)}s" cx="200" cy="${y}" rx="${rx}" ry="${ry}"/>`; }).join('');
       ov.innerHTML = `<div class="g-tor-stage"><svg class="g-funnel" viewBox="0 0 400 330">${rings}</svg><div class="g-papers"></div>
-        ${opts.splash ? `<div class="g-splash-word"><b>LEMBRANÇA</b><small>${food ? 'Comelança' : 'Comelança • Governança'}</small></div>` : ''}</div>`;
+        ${opts.splash ? `<div class="g-splash-word"><b>LEMBRANÇA</b><small>${mod}</small></div>` : `<div class="g-splash-word g-tor-word"><b>${mod}</b></div>`}</div>`;
       document.body.appendChild(ov);
       const box = ov.querySelector('.g-papers');
       const art = (window.ART && window.ART.produce) || [];

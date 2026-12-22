@@ -311,9 +311,10 @@
     const d = dir || (mod === 'come' ? 'left' : 'right');
     state.module = mod; window.scrollTo(0, 0); render();
     app.classList.remove('slide-left', 'slide-right'); void app.offsetWidth; app.classList.add('slide-' + d);
-    if (mod === 'gov' && window.Tornado) window.Tornado.play({ duration: 1300 }); // tornado de papéis ao entrar no Governança
+    // tornado de papéis ao entrar no Governança, de frutas e legumes ao entrar no Comelança
+    if (window.Tornado) window.Tornado.play({ duration: 1300, kind: mod === 'come' ? 'food' : 'paper' });
   }
-  // Tornado de frutas e legumes: ao cadastrar refeição ou prato novo (e na abertura do app, se fechado no Comelança)
+  // Tornado de frutas e legumes: ao cadastrar refeição ou prato novo (também ao entrar no Comelança e na abertura do app, se fechado nele)
   const foodTornado = (ms) => window.Tornado ? window.Tornado.play({ kind: 'food', duration: ms || 1300 }) : Promise.resolve();
   // Notebook (tela larga): Governança e Comelança lado a lado, cada um com suas abas e rolagem
   const deskMQ = window.matchMedia ? window.matchMedia('(min-width: 1100px) and (hover: hover)') : null;
