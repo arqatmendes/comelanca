@@ -519,3 +519,103 @@ button.g-chip { font: inherit; font-weight: 800; font-size: .78rem; color: inher
   .sheet-wrap.deskw.mod-gov .sheet { grid-column: 1; }
   .sheet-wrap.deskw.mod-come .sheet { grid-column: 2; }
 }
+
+/* ================= Governança: visual anos 50 =================
+   Inspirado em móveis da época: nogueira, pés palito, bumerangues e estrelas atômicas. Vem por cima do tema base acima. */
+body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov {
+  --r-cream: #F3E8D2; --r-paper: #FBF6EA; --r-walnut: #5A3820; --r-teak: #9C5E34; --r-mustard: #E2A52E;
+  --r-orange: #BF4E20; --r-teal: #23766F; --r-olive: #66712B; --r-char: #2B2420; --r-salmon: #E88C70;
+  --g-teal: var(--r-teal); --g-coral: var(--r-orange); --g-yellow: var(--r-mustard); --g-navy: var(--r-char); --g-green: var(--r-olive);
+  --bg: var(--r-cream); --line: var(--r-char); --ink: var(--r-char); --ink-soft: #6b5a4b; --pink: var(--r-orange);
+}
+/* papel de parede atômico: estrelas e bumerangues bem claros */
+body.mod-gov, .desk-pane.mod-gov {
+  background-color: var(--r-cream);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%235A3820' stroke-opacity='.10' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M30 22v16M22 30h16M24.5 24.5l11 11M35.5 24.5l-11 11'/%3E%3Cpath d='M112 104v10M107 109h10'/%3E%3C/g%3E%3Cpath d='M96 34 q22 -14 34 6 q-14 -6 -34 -6z' fill='%23D25B2A' fill-opacity='.10'/%3E%3Cpath d='M22 118 q24 -2 30 22 q-10 -14 -30 -22z' fill='%232D8A82' fill-opacity='.10'/%3E%3Ccircle cx='132' cy='140' r='4' fill='%23E2A52E' fill-opacity='.22'/%3E%3Ccircle cx='70' cy='76' r='3' fill='%235A3820' fill-opacity='.12'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+/* cabeçalho = painel de nogueira de um rádio-vitrola */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-top {
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(0,0,0,.12)),
+    repeating-linear-gradient(97deg, #6b4326 0 5px, #5a3820 5px 8px, #74492a 8px 15px, #613d23 15px 19px);
+  border: 0; border-radius: 0 0 34px 34px; box-shadow: inset 0 -5px 0 var(--r-mustard), 0 4px 0 rgba(43,36,32,.18);
+  padding-bottom: 18px;
+}
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1 { font-family: Fredoka, Nunito, sans-serif; font-weight: 600; letter-spacing: 6px; color: var(--r-paper); text-shadow: 0 2px 0 rgba(0,0,0,.35); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1::after { content: '✦'; color: var(--r-mustard); font-size: .6em; vertical-align: middle; margin: 0 10px; letter-spacing: 0; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mod { color: rgba(251,246,234,.75); font-family: Fredoka, Nunito, sans-serif; letter-spacing: 2px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mod.on { color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mod.on span { background: var(--r-mustard); box-shadow: 0 0 0 2px var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mod-dot { background: var(--r-mustard); }
+/* barra de abas = aparador com portas de correr */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .tabs { background: repeating-linear-gradient(97deg, #6b4326 0 5px, #5a3820 5px 8px, #74492a 8px 15px, #613d23 15px 19px); border-top: 4px solid var(--r-mustard); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .tab { background: var(--r-paper); border: 2px solid var(--r-char); border-radius: 18px 18px 6px 6px; color: var(--r-walnut); font-family: Fredoka, Nunito, sans-serif; letter-spacing: 1.5px; box-shadow: inset 0 -3px 0 rgba(90,56,32,.15); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .tab.on { background: var(--r-mustard); color: var(--r-char); box-shadow: inset 0 3px 0 rgba(0,0,0,.15); }
+/* contadores: etiquetas ovais */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-chip { border-width: 2px; font-family: Fredoka, Nunito, sans-serif; letter-spacing: .6px; background: var(--r-paper); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .c-urgente { background: #F6D3BF; } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .c-hoje { background: #F5E2AE; } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .c-feitas { background: #D3E6D9; }
+/* cartões = gavetas de uma cômoda: canto bumerangue, puxador e faixa de cor à esquerda */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card { background: var(--r-paper); border: 2px solid var(--r-char); border-radius: 26px 10px 26px 10px; box-shadow: inset 10px 0 0 var(--lv, var(--r-olive)), 0 4px 0 rgba(43,36,32,.18); padding-left: 22px; padding-right: 22px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card::after { content: ''; position: absolute; right: 7px; top: 50%; width: 5px; height: 30px; margin-top: -15px; border-radius: 3px; background: linear-gradient(90deg, #d8b16a, #8a6a30); box-shadow: 0 1px 0 rgba(0,0,0,.25); opacity: .7; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card.lv-urgente { --lv: var(--r-orange); background: #F8E1D1; border-color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card.lv-hoje { --lv: var(--r-mustard); background: #F8EBC6; border-color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card.lv-semana { --lv: var(--r-teal); background: #DCEBE2; border-color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-card.lv-depois { --lv: var(--r-olive); background: #ECE8D3; border-color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pill { border-radius: 999px; font-family: Fredoka, Nunito, sans-serif; font-weight: 600; letter-spacing: 2px; padding: 2px 10px; border: 1.5px solid var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .p-semana { background: var(--r-teal); } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .p-depois { background: var(--r-olive); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-title { font-family: Fredoka, Nunito, sans-serif; font-weight: 600; letter-spacing: .3px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-edit { background: radial-gradient(circle at 35% 30%, #b07a46, var(--r-walnut)); color: var(--r-paper); border: 1.5px solid var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-badge { border-radius: 999px; }
+/* botão + = botão de rádio antigo com estrela atômica */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .fab { background: radial-gradient(circle at 35% 30%, #f2c35e, var(--r-mustard) 60%, #b98016); color: var(--r-char); border: 2.5px solid var(--r-char); box-shadow: 0 0 0 4px var(--r-paper), 0 0 0 6.5px var(--r-orange), 0 6px 0 4px rgba(43,36,32,.25); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .btn { border-radius: 999px; font-family: Fredoka, Nunito, sans-serif; letter-spacing: .8px; background: var(--r-paper); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .btn-pink { background: var(--r-orange); color: var(--r-paper); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .seg { background: #E6D9BD; }
+/* painéis = móveis com pés palito */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pile, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-lcard {
+  position: relative; background: var(--r-paper); border: 2px solid var(--r-char); border-radius: 30px 30px 14px 14px; box-shadow: 0 4px 0 rgba(43,36,32,.18); margin-bottom: 26px; overflow: visible; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty::after,
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box::after,
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pile::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pile::after {
+  content: ''; position: absolute; bottom: -20px; width: 5px; height: 20px; background: linear-gradient(var(--r-walnut), #2f1d10); border-radius: 0 0 3px 3px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pile::before { left: 16%; transform: skewX(14deg); transform-origin: top; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty::after, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box::after, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pile::after { right: 16%; transform: skewX(-14deg); transform-origin: top; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-box h3, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-empty h3 { font-family: Fredoka, Nunito, sans-serif; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--r-walnut); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-person { background: #F1E6CD; border-radius: 22px 22px 10px 10px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-done { background: var(--r-paper); border-radius: 18px 8px 18px 8px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-sheets i { background: var(--r-paper); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-stamp { color: var(--r-orange); border-color: var(--r-orange); border-radius: 999px; font-family: Fredoka, Nunito, sans-serif; background: rgba(251,246,234,.9); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-meal { background: rgba(251,246,234,.8); border-radius: 14px; }
+/* janelas */
+.sheet.g-sheet .sheet-head { background: repeating-linear-gradient(97deg, #6b4326 0 5px, #5a3820 5px 8px, #74492a 8px 15px, #613d23 15px 19px); box-shadow: inset 0 -4px 0 #E2A52E; }
+.sheet.g-sheet .sheet-head h2 { color: #FBF6EA; -webkit-text-stroke: 0; font-family: Fredoka, Nunito, sans-serif; letter-spacing: 3px; }
+.g-who-b { background: var(--r-paper); border-radius: 28px 28px 12px 12px; border-color: var(--r-char); }
+.g-who-b.who-ele { background: #DCEBE2; } .g-who-b.who-ela { background: #F6D9CB; }
+.g-who-b.pref { box-shadow: 0 0 0 3px var(--r-mustard); }
+/* tornado em tons de madeira */
+.g-tornado:not(.food) { background: rgba(243,232,210,.94); }
+.g-tornado:not(.food) .ring { stroke: #b08458; }
+.g-tornado:not(.food) .g-paper { border-color: #2B2420; }
+.g-tornado.splash:not(.food) { background: #F3E8D2; }
+.g-tornado:not(.food) .g-splash-word b { color: #5A3820; } .g-tornado:not(.food) .g-splash-word small { color: #6b5a4b; }
+#splash { background: #F3E8D2; }
+/* demais telas: compras, vínculos, listas e formulários */
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) :is(.g-link, .g-import, .g-link-btn, .g-lhead .g-edit, .g-remind select, .g-undo, .shop-check i) { background-color: var(--r-paper); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-lhead .g-edit { background-image: none; color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) :is(.g-link b, .g-meal b) { color: var(--r-teal); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) :is(.g-person, .g-done, .g-undo, .g-ava, .g-sheets i) { border-color: var(--r-char); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-done.fresh { box-shadow: 0 0 0 3px var(--r-mustard); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-row { border-top-color: #E0D2B4; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-pick .g-row.on, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-icons input:checked + i { background: #DCEBE2; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-icons i { background: var(--r-paper); border-color: #CDBB97; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-icons input:checked + i { border-color: var(--r-teal); box-shadow: 0 0 0 2px var(--r-teal); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .shop-row { background: var(--r-paper); border-radius: 18px 8px 18px 8px; }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .shop-check input:checked + i { background: var(--r-mustard); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) :is(.g-lhead h2, .shop-h) { font-family: Fredoka, Nunito, sans-serif; font-weight: 600; color: var(--r-walnut); }
+:is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .actions { flex-wrap: wrap; }
+/* telas estreitas ou fonte do celular aumentada: os nomes continuam cabendo */
+@media (max-width: 480px) {
+  :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .tab { letter-spacing: 0; } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .tab span { font-size: min(.68rem, 2.6vw); }
+  :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mod { letter-spacing: .5px; font-size: min(.72rem, 2.8vw); } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .mods { padding-right: 34px; }
+}
+@media (max-width: 380px) { :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1 { letter-spacing: 3px; } :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1::before, :is(body.mod-gov, .desk-pane.mod-gov, .sheet-wrap.mod-gov) .g-h1::after { margin: 0 5px; } }
